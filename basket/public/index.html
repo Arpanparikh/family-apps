@@ -87,14 +87,13 @@
 
   <dialog id="done-dialog">
     <form method="dialog" id="done-form">
-      <h2>Done shopping 🎉</h2>
+      <h2>Save bought items 🎉</h2>
       <p class="muted" id="done-summary"></p>
       <label>Store <input id="done-store" list="known-stores" maxlength="80" required placeholder="Where did you shop?"></label>
       <div class="row">
         <label>Date <input id="done-date" type="date" required></label>
         <label>Total (optional) <input id="done-total" type="number" min="0" step="0.01" inputmode="decimal"></label>
       </div>
-      <p class="muted small">Ticked items move to History. Unticked items stay on the list for next time.</p>
       <div class="actions">
         <span class="spacer"></span>
         <button value="cancel" formnovalidate>Cancel</button>

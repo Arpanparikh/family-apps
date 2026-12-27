@@ -29,11 +29,11 @@ Open that in your phone's browser.
 
 **To buy tab**
 - Add items with an optional quantity and category; the list is grouped by category
-- Tap an item to tick it into the cart; tap ✎ to edit, add a note, or delete
+- Tap an item to tick it off; it stays in place, crossed out, like a paper list. Tap ✎ to edit, add a note, or delete
 - Shows who added each item and when it was last bought
 - **Buy again** chips: your most frequently bought items, one tap to add
 - Typing suggests items you've bought before and remembers their category
-- **Done shopping**: pick the store (+ optional total). Ticked items move to History;
+- **Clear bought items**: pick the store (+ optional total). Ticked items are saved to History;
   unticked items stay for next time
 
 **History tab**

@@ -176,7 +176,7 @@ function render() {
 
 function renderList() {
   const open = state.items.filter((i) => !i.checked);
-  const inCart = state.items.filter((i) => i.checked);
+  const ticked = state.items.filter((i) => i.checked);
   const listEl = $('#list');
 
   $('#list-count').textContent = open.length ? open.length : '';
@@ -186,7 +186,8 @@ function renderList() {
   } else {
     let html = '';
     const groups = new Map();
-    for (const it of open) {
+    // ticked items stay in their place, crossed out, like a paper list
+    for (const it of state.items) {
       const cat = CAT_NAMES.includes(it.category) ? it.category : 'Other';
       if (!groups.has(cat)) groups.set(cat, []);
       groups.get(cat).push(it);
@@ -195,28 +196,25 @@ function renderList() {
       const items = groups.get(cat);
       if (!items) continue;
       items.sort((a, b) => a.name.localeCompare(b.name));
-      html += `<h3 class="group">${catIcon(cat)} ${esc(cat)} <span>${items.length}</span></h3><ul class="items">`;
+      const left = items.filter((i) => !i.checked).length;
+      html += `<h3 class="group">${catIcon(cat)} ${esc(cat)} <span>${left || '✓'}</span></h3><ul class="items">`;
       html += items.map(itemRow).join('');
       html += '</ul>';
     }
-    if (!open.length) html += `<div class="empty small">All done! Tap <b>Done shopping</b> to save this trip.</div>`;
-    if (inCart.length) {
-      html += `<h3 class="group cart">🛒 In cart <span>${inCart.length}</span></h3><ul class="items">`;
-      html += inCart.map(itemRow).join('');
-      html += '</ul>';
-    }
+    if (!open.length) html += `<div class="empty small">Everything's ticked off! Tap <b>Clear bought items</b> to save them to History.</div>`;
     listEl.innerHTML = html;
   }
 
   const bar = $('#done-bar');
-  bar.classList.toggle('hidden', !inCart.length);
-  $('#done-btn').textContent = `✓ Done shopping (${inCart.length} in cart)`;
+  bar.classList.toggle('hidden', !ticked.length);
+  $('#done-btn').textContent = `✓ Clear ${ticked.length} bought item${ticked.length === 1 ? '' : 's'}`;
 }
 
 function itemRow(it) {
   const meta = [];
   if (it.note) meta.push(esc(it.note));
-  if (it.addedBy) meta.push('added by ' + esc(it.addedBy));
+  if (it.checked && it.checkedBy) meta.push('ticked by ' + esc(it.checkedBy));
+  else if (it.addedBy) meta.push('added by ' + esc(it.addedBy));
   const k = knowledge.get(it.name.toLowerCase());
   if (k && !it.checked) meta.push(`last bought ${daysAgo(k.lastDate)}`);
   return `<li class="item ${it.checked ? 'checked' : ''}" data-id="${esc(it.id)}">
@@ -293,7 +291,7 @@ function renderHistory() {
   if (!lastQuery) openTrips = new Set([...tripsEl.querySelectorAll('details[open]')].map((d) => d.dataset.trip));
   lastQuery = q;
   if (!state.trips.length) {
-    tripsEl.innerHTML = `<div class="empty"><div class="big-emoji">🕘</div>No purchases yet.<br>Tick items off while shopping, then tap <b>Done shopping</b> — or log an online order with <b>+ Log purchase</b>.</div>`;
+    tripsEl.innerHTML = `<div class="empty"><div class="big-emoji">🕘</div>No purchases yet.<br>Tick items off while shopping, then tap <b>Clear bought items</b> — or log an online order with <b>+ Log purchase</b>.</div>`;
     return;
   }
   if (q && shown.length) tripsEl.innerHTML = `<h3 class="group">Purchases containing “${esc(q)}”</h3>`;
@@ -465,7 +463,7 @@ function init() {
   $('#done-btn').addEventListener('click', () => {
     const n = state.items.filter((i) => i.checked).length;
     const left = state.items.length - n;
-    $('#done-summary').textContent = `${n} item${n === 1 ? '' : 's'} in your cart` + (left ? `, ${left} still on the list.` : '.');
+    $('#done-summary').textContent = `${n} ticked item${n === 1 ? '' : 's'} will be saved to History` + (left ? `; ${left} unticked stay on the list.` : '.');
     $('#done-date').value = today();
     $('#done-total').value = '';
     openDialog('#done-dialog');
