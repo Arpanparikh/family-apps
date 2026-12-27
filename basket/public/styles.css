@@ -104,7 +104,8 @@ button.link.danger { color: var(--danger); }
 .add-form { display: flex; gap: 6px; flex-wrap: wrap; }
 .add-form #add-name { flex: 1 1 160px; }
 .add-form .qty { width: 72px; }
-.add-form select { flex: 1 1 150px; }
+.add-form select { flex: 1 1 140px; }
+.add-form .store { flex: 1 1 110px; }
 
 .suggestions { margin: 10px 0 4px; }
 .sugg-title { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -197,7 +198,7 @@ dialog p { margin: 0; }
 
 /* ---------- toast ---------- */
 .toast {
-  position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translate(-50%, -20px);
+  position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 76px); transform: translate(-50%, 20px);
   background: #263238; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 15px;
   opacity: 0; pointer-events: none; transition: .2s; z-index: 50; max-width: calc(100vw - 32px);
 }
@@ -217,3 +218,14 @@ dialog p { margin: 0; }
 .price-row:last-child { border-bottom: none; }
 .pr-name { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .price-row input { width: 96px; flex: none; text-align: right; padding: 8px 10px; }
+
+/* ---------- store tabs ---------- */
+.store-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px 10px; padding: 0 12px 2px; scrollbar-width: none; }
+.store-tabs::-webkit-scrollbar { display: none; }
+.store-tab { white-space: nowrap; border-radius: 999px; padding: 7px 14px; font-size: 14px; flex: none; }
+.store-tab span { color: var(--muted); margin-left: 2px; }
+.store-tab.active { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+.store-tab.active span { color: rgba(255,255,255,.85); }
+.store-tab.new { border-style: dashed; color: var(--muted); }
+.store-tag { color: var(--text); }
+h2.section { font-size: 15px; margin: 26px 4px 0; padding-top: 12px; border-top: 2px dashed var(--line); }

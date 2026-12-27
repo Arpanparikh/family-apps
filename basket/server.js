@@ -131,10 +131,11 @@ async function handleApi(req, res, url) {
       const { price, ...item } = cleanItem(body);
       if (!item.name) throw new HttpError(400, 'Item name is required');
       const dupe = db.items.find((i) => !i.checked && i.name.toLowerCase() === item.name.toLowerCase());
-      if (dupe) throw new HttpError(409, `"${dupe.name}" is already on the list`);
+      if (dupe) throw new HttpError(409, `"${dupe.name}" is already on the list` + (dupe.store ? ` (for ${dupe.store})` : ''));
       db.items.push({
         id: id(),
         ...item,
+        store: str(body.store, 80),
         note: str(body.note, 200),
         addedBy: str(body.by, 40),
         addedAt: now(),
@@ -158,6 +159,7 @@ async function handleApi(req, res, url) {
       if ('qty' in body) item.qty = str(body.qty, 30);
       if ('category' in body) item.category = str(body.category, 40) || 'Other';
       if ('note' in body) item.note = str(body.note, 200);
+      if ('store' in body) item.store = str(body.store, 80);
       if ('checked' in body) {
         item.checked = Boolean(body.checked);
         item.checkedBy = item.checked ? str(body.by, 40) : '';
@@ -184,7 +186,9 @@ async function handleApi(req, res, url) {
       let usedIds = [];
       if (body.fromList) {
         // "Done shopping": move all checked items from the list into history
-        const checked = db.items.filter((i) => i.checked);
+        // optionally only some of them (e.g. just the items for the store you're in)
+        const only = Array.isArray(body.itemIds) ? new Set(body.itemIds) : null;
+        const checked = db.items.filter((i) => i.checked && (!only || only.has(i.id)));
         if (!checked.length) throw new HttpError(400, 'No items are ticked off');
         usedIds = checked.map((i) => i.id);
         const prices = body.prices && typeof body.prices === 'object' ? body.prices : {};

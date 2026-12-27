@@ -29,6 +29,7 @@ let me = localStorage.getItem('basket.name') || '';
 let pending = 0;          // in-flight requests; polling waits while > 0
 let online = true;
 let editingId = null;
+let storeFilter = localStorage.getItem('basket.store') || ''; // '' = all stores
 let knowledge = new Map(); // lower-case item name -> stats from history
 let openTrips = new Set();
 let lastQuery = '';
@@ -163,8 +164,12 @@ function buildKnowledge() {
 }
 
 // "3.49 at Costco" for the most recent purchase that has a price
-function lastPriceText(k) {
-  const p = k?.prices[k.prices.length - 1];
+// (prefers the price at `store`, if you've bought it there before)
+function lastPriceText(k, store = '') {
+  if (!k) return '';
+  const atStore = store ? k.prices.filter((x) => sameStore(x.store, store)) : [];
+  const list = atStore.length ? atStore : k.prices;
+  const p = list[list.length - 1];
   return p ? `${fmtMoney(p.price)}${p.qty ? ' for ' + esc(p.qty) : ''} at ${esc(p.store)}` : '';
 }
 
@@ -190,32 +195,64 @@ function render() {
   renderHistory();
 }
 
+const sameStore = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+
+// Items shown in the current store view: that store's items + items for "any store"
+function visibleItems() {
+  if (!storeFilter) return state.items;
+  return state.items.filter((i) => !i.store || sameStore(i.store, storeFilter));
+}
+
+function renderStoreTabs() {
+  const counts = new Map(); // lower-case store -> { name, left }
+  for (const it of state.items) {
+    if (!it.store) continue;
+    const key = it.store.toLowerCase();
+    const c = counts.get(key) || { name: it.store, left: 0 };
+    if (!it.checked) c.left++;
+    counts.set(key, c);
+  }
+  if (storeFilter && !counts.has(storeFilter.toLowerCase())) counts.set(storeFilter.toLowerCase(), { name: storeFilter, left: 0 });
+  const stores = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const allLeft = state.items.filter((i) => !i.checked).length;
+  const tab = (value, label, n) => `<button type="button" class="store-tab ${sameStore(value, storeFilter) ? 'active' : ''}"
+    data-store="${esc(value)}">${label}${n ? ` <span>${n}</span>` : ''}</button>`;
+  $('#store-tabs').innerHTML = tab('', 'All', allLeft) +
+    stores.map((c) => tab(c.name, '🏬 ' + esc(c.name), c.left)).join('') +
+    `<button type="button" class="store-tab new" id="new-store-btn">+ Store</button>`;
+}
+
+function setStoreFilter(name) {
+  storeFilter = name;
+  localStorage.setItem('basket.store', name);
+  $('#add-store').value = name;
+  renderList();
+  renderSuggestions();
+}
+
 function renderList() {
-  const open = state.items.filter((i) => !i.checked);
-  const ticked = state.items.filter((i) => i.checked);
+  renderStoreTabs();
+  const items = visibleItems();
+  const open = items.filter((i) => !i.checked);
+  const ticked = items.filter((i) => i.checked);
   const listEl = $('#list');
 
-  $('#list-count').textContent = open.length ? open.length : '';
+  $('#list-count').textContent = state.items.filter((i) => !i.checked).length || '';
 
-  if (!state.items.length) {
-    listEl.innerHTML = `<div class="empty"><div class="big-emoji">🧺</div>The list is empty.<br>Add things as soon as you notice you're running low!</div>`;
+  if (!items.length) {
+    listEl.innerHTML = storeFilter
+      ? `<div class="empty"><div class="big-emoji">🏬</div>Nothing to buy at ${esc(storeFilter)} yet.<br>Items you add now will go on the ${esc(storeFilter)} list.</div>`
+      : `<div class="empty"><div class="big-emoji">🧺</div>The list is empty.<br>Add things as soon as you notice you're running low!</div>`;
   } else {
+    // In a store view, the store's own items come first, then "any store" items
+    const sections = storeFilter
+      ? [['', items.filter((i) => i.store)], [`🛍️ Any store`, items.filter((i) => !i.store)]]
+      : [['', items]];
     let html = '';
-    const groups = new Map();
-    // ticked items stay in their place, crossed out, like a paper list
-    for (const it of state.items) {
-      const cat = CAT_NAMES.includes(it.category) ? it.category : 'Other';
-      if (!groups.has(cat)) groups.set(cat, []);
-      groups.get(cat).push(it);
-    }
-    for (const cat of CAT_NAMES) {
-      const items = groups.get(cat);
-      if (!items) continue;
-      items.sort((a, b) => a.name.localeCompare(b.name));
-      const left = items.filter((i) => !i.checked).length;
-      html += `<h3 class="group">${catIcon(cat)} ${esc(cat)} <span>${left || '✓'}</span></h3><ul class="items">`;
-      html += items.map(itemRow).join('');
-      html += '</ul>';
+    for (const [title, sectionItems] of sections) {
+      if (!sectionItems.length) continue;
+      if (title) html += `<h2 class="section">${title}</h2>`;
+      html += categoryGroups(sectionItems);
     }
     if (!open.length) html += `<div class="empty small">Everything's ticked off! Tap <b>Clear bought items</b> to save them to History.</div>`;
     listEl.innerHTML = html;
@@ -226,15 +263,37 @@ function renderList() {
   $('#done-btn').textContent = `✓ Clear ${ticked.length} bought item${ticked.length === 1 ? '' : 's'}`;
 }
 
+// ticked items stay in their place, crossed out, like a paper list
+function categoryGroups(items) {
+  const groups = new Map();
+  for (const it of items) {
+    const cat = CAT_NAMES.includes(it.category) ? it.category : 'Other';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(it);
+  }
+  let html = '';
+  for (const cat of CAT_NAMES) {
+    const list = groups.get(cat);
+    if (!list) continue;
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    const left = list.filter((i) => !i.checked).length;
+    html += `<h3 class="group">${catIcon(cat)} ${esc(cat)} <span>${left || '✓'}</span></h3><ul class="items">`;
+    html += list.map(itemRow).join('');
+    html += '</ul>';
+  }
+  return html;
+}
+
 function itemRow(it) {
   const meta = [];
   if (it.note) meta.push(esc(it.note));
+  if (it.store && !storeFilter) meta.push(`<span class="store-tag">🏬 ${esc(it.store)}</span>`);
   if (it.checked && it.checkedBy) meta.push('ticked by ' + esc(it.checkedBy));
   else if (it.addedBy) meta.push('added by ' + esc(it.addedBy));
   const k = knowledge.get(it.name.toLowerCase());
   if (k && !it.checked) {
     meta.push(`last bought ${daysAgo(k.lastDate)}`);
-    const price = lastPriceText(k);
+    const price = lastPriceText(k, storeFilter || it.store);
     if (price) meta.push(`<span class="price">${price}</span>`);
   }
   return `<li class="item ${it.checked ? 'checked' : ''}" data-id="${esc(it.id)}">
@@ -265,7 +324,10 @@ function renderSuggestions() {
 function renderDatalists() {
   const names = [...knowledge.values()].map((k) => k.name).sort((a, b) => a.localeCompare(b));
   $('#known-items').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
-  const stores = [...new Set([...state.trips].sort((a, b) => b.date.localeCompare(a.date)).map((t) => t.store))];
+  const seen = new Set();
+  const stores = [...state.items.map((i) => i.store).filter(Boolean),
+    ...[...state.trips].sort((a, b) => b.date.localeCompare(a.date)).map((t) => t.store)]
+    .filter((st) => !seen.has(st.toLowerCase()) && seen.add(st.toLowerCase()));
   $('#known-stores').innerHTML = stores.map((s) => `<option value="${esc(s)}">`).join('');
 }
 
@@ -355,9 +417,9 @@ function tripCard(t, q) {
 }
 
 // Rows of "item name [price]" inputs used by the save and edit-purchase dialogs
-function priceRows(items) {
+function priceRows(items, store = '') {
   return items.map(({ key, name, qty, price }) => {
-    const hint = lastPriceText(knowledge.get(name.toLowerCase()));
+    const hint = lastPriceText(knowledge.get(name.toLowerCase()), store);
     return `<div class="price-row">
       <span class="pr-name"><span>${esc(name)}${qty ? ` <span class="qty-tag">${esc(qty)}</span>` : ''}</span>
         ${hint ? `<span class="meta">last: ${hint}</span>` : ''}</span>
@@ -386,13 +448,13 @@ function wirePriceSum(container, totalInput) {
 
 // ---------- actions ----------
 
-async function addItem(name, qty = '', category = '') {
+async function addItem(name, qty = '', category = '', store = storeFilter) {
   name = name.trim();
   if (!name) return false;
   const k = knowledge.get(name.toLowerCase());
   if (!category) category = k?.category || 'Other';
-  const ok = await api('POST', 'items', { name, qty, category, by: me });
-  if (ok) toast(`Added ${name}`);
+  const ok = await api('POST', 'items', { name, qty, category, store, by: me });
+  if (ok) toast(`Added ${name}${store ? ' for ' + store : ''}`);
   return ok;
 }
 
@@ -413,6 +475,7 @@ function openEdit(id) {
   $('#edit-qty').value = it.qty || '';
   $('#edit-cat').value = CAT_NAMES.includes(it.category) ? it.category : 'Other';
   $('#edit-note').value = it.note || '';
+  $('#edit-store').value = it.store || '';
   openDialog('#edit-dialog');
 }
 
@@ -424,7 +487,7 @@ function openTripEdit(id) {
   $('#trip-store').value = t.store;
   $('#trip-date').value = t.date;
   $('#trip-total').value = t.total != null && !totalIsSum(t) ? t.total : '';
-  $('#trip-items').innerHTML = priceRows(t.items.map((i, idx) => ({ key: idx, name: i.name, qty: i.qty, price: i.price })));
+  $('#trip-items').innerHTML = priceRows(t.items.map((i, idx) => ({ key: idx, name: i.name, qty: i.qty, price: i.price })), t.store);
   wirePriceSum($('#trip-items'), $('#trip-total'));
   openDialog('#trip-dialog');
 }
@@ -494,12 +557,24 @@ function init() {
   $('#add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const nameEl = $('#add-name');
-    const ok = await addItem(nameEl.value, $('#add-qty').value.trim(), $('#add-cat').value);
+    const ok = await addItem(nameEl.value, $('#add-qty').value.trim(), $('#add-cat').value, $('#add-store').value.trim());
     if (ok) {
       nameEl.value = '';
       $('#add-qty').value = '';
       nameEl.focus();
     }
+  });
+
+  // store tabs
+  $('#add-store').value = storeFilter;
+  $('#store-tabs').addEventListener('click', (e) => {
+    if (e.target.closest('#new-store-btn')) {
+      const name = (prompt('Store name (e.g. Costco, Pharmacy, Amazon):') || '').trim().slice(0, 80);
+      if (name) setStoreFilter(name);
+      return;
+    }
+    const tab = e.target.closest('[data-store]');
+    if (tab) setStoreFilter(tab.dataset.store);
   });
 
   // list clicks
@@ -525,6 +600,7 @@ function init() {
       qty: $('#edit-qty').value,
       category: $('#edit-cat').value,
       note: $('#edit-note').value,
+      store: $('#edit-store').value,
     });
   });
   $('#edit-delete').addEventListener('click', () => {
@@ -535,13 +611,18 @@ function init() {
 
   // done shopping
   $('#done-btn').addEventListener('click', () => {
-    const n = state.items.filter((i) => i.checked).length;
-    const left = state.items.length - n;
+    // only the ticked items in the current store view
+    const tickedItems = visibleItems().filter((i) => i.checked).sort((a, b) => a.name.localeCompare(b.name));
+    const n = tickedItems.length;
+    const left = visibleItems().length - n;
     $('#done-summary').textContent = `${n} ticked item${n === 1 ? '' : 's'} will be saved to History` + (left ? `; ${left} unticked stay on the list.` : '.');
     $('#done-date').value = today();
     $('#done-total').value = '';
-    const tickedItems = state.items.filter((i) => i.checked).sort((a, b) => a.name.localeCompare(b.name));
-    $('#done-items').innerHTML = priceRows(tickedItems.map((i) => ({ key: i.id, name: i.name, qty: i.qty })));
+    // pre-fill the store: the store you're viewing, or the one store all ticked items are for
+    const itemStores = [...new Set(tickedItems.map((i) => (i.store || '').toLowerCase()))];
+    const guess = storeFilter || (itemStores.length === 1 && itemStores[0] ? tickedItems[0].store : '');
+    $('#done-store').value = guess;
+    $('#done-items').innerHTML = priceRows(tickedItems.map((i) => ({ key: i.id, name: i.name, qty: i.qty })), guess);
     wirePriceSum($('#done-items'), $('#done-total'));
     openDialog('#done-dialog');
     if (!$('#done-store').value) $('#done-store').focus();
@@ -550,6 +631,7 @@ function init() {
     if ($('#done-dialog').returnValue !== 'save') return;
     const ok = await api('POST', 'trips', {
       fromList: true,
+      itemIds: Object.keys(readPrices($('#done-items'))),
       store: $('#done-store').value,
       date: $('#done-date').value,
       total: $('#done-total').value,

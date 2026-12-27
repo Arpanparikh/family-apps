@@ -28,7 +28,12 @@ Open that in your phone's browser.
 ## What it does
 
 **To buy tab**
-- Add items with an optional quantity and category; the list is grouped by category
+- Add items with an optional quantity, category and **store**; the list is grouped by category
+- **Store lists**: tabs at the top (All · Costco · Aldi · … · + Store). Pick a store to see just what
+  to buy there, plus items marked "any store". Items you add while a store is selected go on that
+  store's list. Change an item's store with ✎
+- In a store view, **Clear bought items** only saves the ticked items from that view, so two people
+  shopping at different stores at the same time don't mix up their purchases
 - Tap an item to tick it off; it stays in place, crossed out, like a paper list. Tap ✎ to edit, add a note, or delete
 - Shows who added each item, when it was last bought, and the **last price paid** (and where)
 - **Buy again** chips: your most frequently bought items, one tap to add

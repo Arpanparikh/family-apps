@@ -25,10 +25,13 @@
   <main>
     <!-- ===== LIST TAB ===== -->
     <section id="tab-list" class="tab active">
+      <div id="store-tabs" class="store-tabs"></div>
+
       <form id="add-form" class="add-form" autocomplete="off">
         <input id="add-name" list="known-items" placeholder="Add an item…" maxlength="100" required enterkeyhint="done">
         <input id="add-qty" placeholder="Qty" maxlength="30" class="qty">
         <select id="add-cat" aria-label="Category"></select>
+        <input id="add-store" list="known-stores" placeholder="Any store" maxlength="80" aria-label="Store" class="store">
         <button type="submit" class="primary">Add</button>
       </form>
       <datalist id="known-items"></datalist>
@@ -75,6 +78,7 @@
       <label>Name <input id="edit-name" maxlength="100" required></label>
       <label>Quantity <input id="edit-qty" maxlength="30" placeholder="e.g. 2, 1 kg, 6 pack"></label>
       <label>Category <select id="edit-cat"></select></label>
+      <label>Store <input id="edit-store" list="known-stores" maxlength="80" placeholder="Any store"></label>
       <label>Note <input id="edit-note" maxlength="200" placeholder="Brand, size, where to buy…"></label>
       <div class="actions">
         <button type="button" id="edit-delete" class="danger">Delete</button>
