@@ -30,16 +30,21 @@ Open that in your phone's browser.
 **To buy tab**
 - Add items with an optional quantity and category; the list is grouped by category
 - Tap an item to tick it off; it stays in place, crossed out, like a paper list. Tap ✎ to edit, add a note, or delete
-- Shows who added each item and when it was last bought
+- Shows who added each item, when it was last bought, and the **last price paid** (and where)
 - **Buy again** chips: your most frequently bought items, one tap to add
 - Typing suggests items you've bought before and remembers their category
-- **Clear bought items**: pick the store (+ optional total). Ticked items are saved to History;
-  unticked items stay for next time
+- **Clear bought items**: pick the store and enter a **price for each item** (optional; last price is
+  shown as a reminder). Ticked items are saved to History; unticked items stay for next time.
+  Leave the total empty and it's worked out from the item prices
 
 **History tab**
 - Every purchase with date, store, online / in-store, total, and who did it
-- **Search** (e.g. "batteries") → last bought date, store, how many times, and roughly how often
-- **+ Log purchase**: record online orders or anything bought without the list (one item per line)
+- **Search** (e.g. "batteries") → last bought date, store, how many times, roughly how often,
+  last price paid, and the lowest price you've paid (and where)
+- **+ Log purchase**: record online orders or anything bought without the list.
+  One item per line: `name, quantity, price`, e.g. `Milk, 2 L, 3.49`. To give a price without a
+  quantity, leave the middle empty: `Tape, , 2.50`
+- **Edit prices** on any past purchase, e.g. fill them in later from the receipt
 - Re-add a single item or a whole past purchase to the list
 - Monthly summary: purchases, money spent, different items
 
@@ -55,4 +60,5 @@ Everything is stored in `data/db.json` (created on first use). Back it up by cop
 - **No login/password.** Anyone who can reach the server can use it. Fine on your home Wi-Fi,
   but don't expose it to the internet like this. Adding a login is part of the hosting step.
 - Needs a connection to the laptop to make changes (the app opens offline but can't edit).
-- Prices are a total per purchase, not per item.
+- An item's price is what you paid for that line (e.g. 3.99 for "12" eggs), not a unit price.
+- Prices are plain numbers with no currency symbol.

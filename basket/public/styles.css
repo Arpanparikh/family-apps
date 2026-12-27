@@ -188,7 +188,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 dialog h2 { margin: 0 0 8px; font-size: 20px; }
 dialog form { display: flex; flex-direction: column; gap: 12px; }
 dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); flex: 1; }
-dialog label input, dialog label select, dialog label textarea { color: var(--text); font-size: 16px; }
+dialog label input, dialog label select, dialog label textarea { color: var(--text); font-size: 16px; width: 100%; }
+.row label { min-width: 0; }
 dialog p { margin: 0; }
 .row { display: flex; gap: 10px; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
@@ -202,3 +203,17 @@ dialog p { margin: 0; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { background: var(--danger); }
+
+/* ---------- prices ---------- */
+.price { color: var(--green); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .price { color: #8fd6b2; } }
+.item-price { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.item-price + .mini { margin-left: 8px; }
+.trip-actions { gap: 4px; }
+.prices-head { font-size: 14px; color: var(--muted); margin-bottom: -4px; }
+.price-list { display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.price-list:empty { display: none; }
+.price-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
+.price-row:last-child { border-bottom: none; }
+.pr-name { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.price-row input { width: 96px; flex: none; text-align: right; padding: 8px 10px; }

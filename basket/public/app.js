@@ -148,7 +148,7 @@ function buildKnowledge() {
   for (const t of trips) {
     for (const it of t.items) {
       const key = it.name.toLowerCase();
-      const k = knowledge.get(key) || { name: it.name, count: 0, dates: [] };
+      const k = knowledge.get(key) || { name: it.name, count: 0, dates: [], prices: [] };
       k.name = it.name;
       k.count++;
       k.lastDate = t.date;
@@ -156,9 +156,25 @@ function buildKnowledge() {
       k.lastQty = it.qty;
       k.category = it.category;
       k.dates.push(t.date);
+      if (it.price != null) k.prices.push({ price: it.price, qty: it.qty, date: t.date, store: t.store });
       knowledge.set(key, k);
     }
   }
+}
+
+// "3.49 at Costco" for the most recent purchase that has a price
+function lastPriceText(k) {
+  const p = k?.prices[k.prices.length - 1];
+  return p ? `${fmtMoney(p.price)}${p.qty ? ' for ' + esc(p.qty) : ''} at ${esc(p.store)}` : '';
+}
+
+// Lowest price ever paid (only mentioned if it differs from the last price)
+function cheapestText(k) {
+  if (!k || k.prices.length < 2) return '';
+  const last = k.prices[k.prices.length - 1];
+  const low = k.prices.reduce((a, b) => (b.price < a.price ? b : a));
+  if (low.price >= last.price) return '';
+  return `lowest ${fmtMoney(low.price)}${low.qty ? ' for ' + esc(low.qty) : ''} at ${esc(low.store)} (${esc(fmtDate(low.date))})`;
 }
 
 function onListNames() {
@@ -216,7 +232,11 @@ function itemRow(it) {
   if (it.checked && it.checkedBy) meta.push('ticked by ' + esc(it.checkedBy));
   else if (it.addedBy) meta.push('added by ' + esc(it.addedBy));
   const k = knowledge.get(it.name.toLowerCase());
-  if (k && !it.checked) meta.push(`last bought ${daysAgo(k.lastDate)}`);
+  if (k && !it.checked) {
+    meta.push(`last bought ${daysAgo(k.lastDate)}`);
+    const price = lastPriceText(k);
+    if (price) meta.push(`<span class="price">${price}</span>`);
+  }
   return `<li class="item ${it.checked ? 'checked' : ''}" data-id="${esc(it.id)}">
     <button class="check" data-action="toggle" aria-label="${it.checked ? 'Untick' : 'Tick'} ${esc(it.name)}" type="button">
       <span class="box">${it.checked ? '✓' : ''}</span>
@@ -264,6 +284,7 @@ function renderHistory() {
       ? `<ul class="results">` + matches.map((k) => `<li>
           <div><b>${esc(k.name)}</b>${k.lastQty ? ` <span class="qty-tag">${esc(k.lastQty)}</span>` : ''}</div>
           <div class="meta">Last bought <b>${esc(fmtDate(k.lastDate))}</b> (${daysAgo(k.lastDate)}) at <b>${esc(k.lastStore)}</b> · bought ${k.count}×${avgGap(k)}</div>
+          ${k.prices.length ? `<div class="meta">💰 Last paid <span class="price">${lastPriceText(k)}</span>${cheapestText(k) ? ' · ' + cheapestText(k) : ''}</div>` : ''}
           <button type="button" class="chip" data-name="${esc(k.name)}">+ Add to list</button>
         </li>`).join('') + `</ul>`
       : `<div class="empty small">No items matching “${esc(q)}”.</div>`;
@@ -321,13 +342,46 @@ function tripCard(t, q) {
     </summary>
     <ul class="trip-items">
       ${items.map((i) => `<li class="${q && i.name.toLowerCase().includes(q) ? 'hit' : ''}">${catIcon(i.category)} ${esc(i.name)}${i.qty ? ` <span class="qty-tag">${esc(i.qty)}</span>` : ''}
+        ${i.price != null ? `<span class="item-price">${fmtMoney(i.price)}</span>` : ''}
         <button type="button" class="mini" data-name="${esc(i.name)}" title="Add to list">+ list</button></li>`).join('')}
     </ul>
     <div class="trip-actions">
       <button type="button" class="link" data-readd="${esc(t.id)}">Add all to list</button>
+      <span class="spacer"></span>
+      <button type="button" class="link" data-edit-trip="${esc(t.id)}">Edit prices</button>
       <button type="button" class="link danger" data-delete-trip="${esc(t.id)}">Delete</button>
     </div>
   </details>`;
+}
+
+// Rows of "item name [price]" inputs used by the save and edit-purchase dialogs
+function priceRows(items) {
+  return items.map(({ key, name, qty, price }) => {
+    const hint = lastPriceText(knowledge.get(name.toLowerCase()));
+    return `<div class="price-row">
+      <span class="pr-name"><span>${esc(name)}${qty ? ` <span class="qty-tag">${esc(qty)}</span>` : ''}</span>
+        ${hint ? `<span class="meta">last: ${hint}</span>` : ''}</span>
+      <input type="number" min="0" step="0.01" inputmode="decimal" placeholder="Price" data-key="${esc(key)}"
+        value="${price != null ? price : ''}" aria-label="Price for ${esc(name)}">
+    </div>`;
+  }).join('');
+}
+
+function readPrices(container) {
+  const out = {};
+  container.querySelectorAll('input[data-key]').forEach((inp) => { out[inp.dataset.key] = inp.value; });
+  return out;
+}
+
+// Show the sum of entered prices as the total's placeholder
+function wirePriceSum(container, totalInput) {
+  const update = () => {
+    const sum = [...container.querySelectorAll('input[data-key]')]
+      .map((i) => parseFloat(i.value)).filter((n) => Number.isFinite(n)).reduce((a, b) => a + b, 0);
+    totalInput.placeholder = sum ? `${fmtMoney(sum)} (sum)` : '';
+  };
+  container.oninput = update;
+  update();
 }
 
 // ---------- actions ----------
@@ -360,6 +414,26 @@ function openEdit(id) {
   $('#edit-cat').value = CAT_NAMES.includes(it.category) ? it.category : 'Other';
   $('#edit-note').value = it.note || '';
   openDialog('#edit-dialog');
+}
+
+let editingTripId = null;
+function openTripEdit(id) {
+  const t = state.trips.find((x) => x.id === id);
+  if (!t) return;
+  editingTripId = id;
+  $('#trip-store').value = t.store;
+  $('#trip-date').value = t.date;
+  $('#trip-total').value = t.total != null && !totalIsSum(t) ? t.total : '';
+  $('#trip-items').innerHTML = priceRows(t.items.map((i, idx) => ({ key: idx, name: i.name, qty: i.qty, price: i.price })));
+  wirePriceSum($('#trip-items'), $('#trip-total'));
+  openDialog('#trip-dialog');
+}
+
+// true if the saved total is just the sum of item prices (so it should follow price edits)
+function totalIsSum(t) {
+  const priced = t.items.filter((i) => i.price != null);
+  if (!priced.length) return false;
+  return Math.abs(priced.reduce((s, i) => s + i.price, 0) - t.total) < 0.005;
 }
 
 function openDialog(sel) {
@@ -466,6 +540,9 @@ function init() {
     $('#done-summary').textContent = `${n} ticked item${n === 1 ? '' : 's'} will be saved to History` + (left ? `; ${left} unticked stay on the list.` : '.');
     $('#done-date').value = today();
     $('#done-total').value = '';
+    const tickedItems = state.items.filter((i) => i.checked).sort((a, b) => a.name.localeCompare(b.name));
+    $('#done-items').innerHTML = priceRows(tickedItems.map((i) => ({ key: i.id, name: i.name, qty: i.qty })));
+    wirePriceSum($('#done-items'), $('#done-total'));
     openDialog('#done-dialog');
     if (!$('#done-store').value) $('#done-store').focus();
   });
@@ -476,10 +553,25 @@ function init() {
       store: $('#done-store').value,
       date: $('#done-date').value,
       total: $('#done-total').value,
+      prices: readPrices($('#done-items')),
       kind: 'in-store',
       by: me,
     });
     if (ok) { toast('Saved to history 👍'); $('#done-store').value = ''; }
+  });
+
+  $('#trip-dialog').addEventListener('close', async () => {
+    if ($('#trip-dialog').returnValue !== 'save' || !editingTripId) return;
+    const t = state.trips.find((x) => x.id === editingTripId);
+    if (!t) return;
+    const byIdx = readPrices($('#trip-items'));
+    const ok = await api('PATCH', 'trips/' + editingTripId, {
+      store: $('#trip-store').value,
+      date: $('#trip-date').value,
+      total: $('#trip-total').value,
+      prices: t.items.map((_, idx) => byIdx[idx]),
+    });
+    if (ok) toast('Purchase updated');
   });
 
   // history
@@ -492,9 +584,15 @@ function init() {
     if ($('#log-dialog').returnValue !== 'save') return;
     const fallbackCat = $('#log-cat').value;
     const items = $('#log-items').value.split('\n').map((line) => {
-      const [name, ...rest] = line.split(',');
-      const k = knowledge.get(name.trim().toLowerCase());
-      return { name: name.trim(), qty: rest.join(',').trim(), category: k?.category || fallbackCat };
+      // "name, qty, price" - qty and price are optional; a last part that is a plain number is the price
+      const parts = line.split(',').map((x) => x.trim());
+      const name = parts.shift();
+      let price = '';
+      if (parts.length >= 2 && /^\d+(\.\d+)?$/.test(parts[parts.length - 1].replace(/^[^\d.]+/, ''))) {
+        price = parts.pop().replace(/^[^\d.]+/, '');
+      }
+      const k = knowledge.get(name.toLowerCase());
+      return { name, qty: parts.join(', '), price, category: k?.category || fallbackCat };
     }).filter((i) => i.name);
     const ok = await api('POST', 'trips', {
       store: $('#log-store').value,
@@ -518,6 +616,8 @@ function init() {
       }
       return;
     }
+    const ed = e.target.closest('[data-edit-trip]');
+    if (ed) { openTripEdit(ed.dataset.editTrip); return; }
     const re = e.target.closest('[data-readd]');
     if (re) readdTrip(re.dataset.readd);
   });

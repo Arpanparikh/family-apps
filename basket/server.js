@@ -102,7 +102,16 @@ function cleanItem(input) {
     name: str(input.name, 100),
     qty: str(input.qty, 30),
     category: str(input.category, 40) || 'Other',
+    price: money(input.price),
   };
+}
+
+// Trip total: use the entered total, otherwise the sum of item prices (if any)
+function tripTotal(total, items) {
+  const t = money(total);
+  if (t !== null) return t;
+  const priced = items.filter((i) => i.price !== null);
+  return priced.length ? money(priced.reduce((s, i) => s + i.price, 0)) : null;
 }
 
 // ---------- API ----------
@@ -119,7 +128,7 @@ async function handleApi(req, res, url) {
   if (resource === 'items') {
     if (method === 'POST' && !itemId) {
       const body = await readBody(req);
-      const item = cleanItem(body);
+      const { price, ...item } = cleanItem(body);
       if (!item.name) throw new HttpError(400, 'Item name is required');
       const dupe = db.items.find((i) => !i.checked && i.name.toLowerCase() === item.name.toLowerCase());
       if (dupe) throw new HttpError(409, `"${dupe.name}" is already on the list`);
@@ -178,7 +187,8 @@ async function handleApi(req, res, url) {
         const checked = db.items.filter((i) => i.checked);
         if (!checked.length) throw new HttpError(400, 'No items are ticked off');
         usedIds = checked.map((i) => i.id);
-        tripItems = checked.map(({ name, qty, category }) => ({ name, qty, category }));
+        const prices = body.prices && typeof body.prices === 'object' ? body.prices : {};
+        tripItems = checked.map(({ id: itemId, name, qty, category }) => ({ name, qty, category, price: money(prices[itemId]) }));
       } else {
         // Manually logged purchase (e.g. an online order)
         tripItems = (Array.isArray(body.items) ? body.items : [])
@@ -192,7 +202,7 @@ async function handleApi(req, res, url) {
         id: id(),
         date,
         store,
-        total: money(body.total),
+        total: tripTotal(body.total, tripItems),
         kind: body.kind === 'online' ? 'online' : 'in-store',
         note: str(body.note, 300),
         items: tripItems,
@@ -202,6 +212,25 @@ async function handleApi(req, res, url) {
       db.items = db.items.filter((i) => !usedIds.includes(i.id));
       saveDb();
       return send(res, 201, state());
+    }
+
+    if (method === 'PATCH' && itemId) {
+      // Edit a past purchase: store, date, total and per-item prices
+      const trip = db.trips.find((t) => t.id === itemId);
+      if (!trip) throw new HttpError(404, 'Purchase not found');
+      const body = await readBody(req);
+      if ('store' in body) {
+        const store = str(body.store, 80);
+        if (!store) throw new HttpError(400, 'Store is required');
+        trip.store = store;
+      }
+      if ('date' in body && isDate(body.date)) trip.date = body.date;
+      if (Array.isArray(body.prices)) {
+        trip.items.forEach((it, i) => { if (i < body.prices.length) it.price = money(body.prices[i]); });
+      }
+      if ('total' in body) trip.total = tripTotal(body.total, trip.items);
+      saveDb();
+      return send(res, 200, state());
     }
 
     if (method === 'DELETE' && itemId) {
