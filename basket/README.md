@@ -1,0 +1,58 @@
+# 🧺 Basket — family shopping list & purchase history
+
+A small app (PWA) for the family: a shared **to-buy list** plus a **history of everything you've bought**,
+from any store, online or in person.
+
+## Run it on Windows
+
+1. Install **Node.js** (the "LTS" version) from https://nodejs.org. Click Next through the installer.
+2. Copy this `basket` folder anywhere on your laptop.
+3. Double-click **`start.bat`**. The app opens in your browser at http://localhost:3000
+   (if the page is blank the first time, refresh it).
+4. Keep the black window open while using the app. Close it (or press Ctrl+C) to stop.
+
+No `npm install` needed: the app has no dependencies.
+
+Alternative: open a terminal in the folder and run `node server.js`.
+
+## Try it from your phone (same Wi-Fi)
+
+When the server starts it prints an address like `http://192.168.1.23:3000`.
+Open that in your phone's browser.
+
+- If Windows asks whether to allow Node.js on networks, choose **Allow** for *Private networks*.
+- Your Wi-Fi must be set as a *Private* network in Windows.
+- Over plain Wi-Fi (http) the app works fully on the phone but **can't be "installed" as an app yet**;
+  browsers only allow that over https. That comes with hosting.
+
+## What it does
+
+**To buy tab**
+- Add items with an optional quantity and category; the list is grouped by category
+- Tap an item to tick it into the cart; tap ✎ to edit, add a note, or delete
+- Shows who added each item and when it was last bought
+- **Buy again** chips: your most frequently bought items, one tap to add
+- Typing suggests items you've bought before and remembers their category
+- **Done shopping**: pick the store (+ optional total). Ticked items move to History;
+  unticked items stay for next time
+
+**History tab**
+- Every purchase with date, store, online / in-store, total, and who did it
+- **Search** (e.g. "batteries") → last bought date, store, how many times, and roughly how often
+- **+ Log purchase**: record online orders or anything bought without the list (one item per line)
+- Re-add a single item or a whole past purchase to the list
+- Monthly summary: purchases, money spent, different items
+
+**Sharing**: everyone who opens the same server address sees the same list; changes appear on
+other devices within a few seconds.
+
+## Your data
+
+Everything is stored in `data/db.json` (created on first use). Back it up by copying that file.
+
+## Known limits of version 1
+
+- **No login/password.** Anyone who can reach the server can use it. Fine on your home Wi-Fi,
+  but don't expose it to the internet like this. Adding a login is part of the hosting step.
+- Needs a connection to the laptop to make changes (the app opens offline but can't edit).
+- Prices are a total per purchase, not per item.

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2e7d5b">
+  <meta name="description" content="Shared family shopping list and purchase history">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Basket">
+  <title>Basket</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>🧺 Basket</h1>
+    <span id="sync-status" class="sync" title="Sync status"></span>
+    <button id="who-btn" class="who" type="button" title="Change your name"></button>
+  </header>
+
+  <main>
+    <!-- ===== LIST TAB ===== -->
+    <section id="tab-list" class="tab active">
+      <form id="add-form" class="add-form" autocomplete="off">
+        <input id="add-name" list="known-items" placeholder="Add an item…" maxlength="100" required enterkeyhint="done">
+        <input id="add-qty" placeholder="Qty" maxlength="30" class="qty">
+        <select id="add-cat" aria-label="Category"></select>
+        <button type="submit" class="primary">Add</button>
+      </form>
+      <datalist id="known-items"></datalist>
+
+      <div id="suggestions" class="suggestions"></div>
+
+      <div id="list"></div>
+
+      <div id="done-bar" class="done-bar hidden">
+        <button id="done-btn" class="primary big" type="button"></button>
+      </div>
+    </section>
+
+    <!-- ===== HISTORY TAB ===== -->
+    <section id="tab-history" class="tab">
+      <div class="history-tools">
+        <input id="search" type="search" placeholder="Search: when did we last buy…?" autocomplete="off">
+        <button id="log-btn" class="primary" type="button">+ Log purchase</button>
+      </div>
+      <div id="search-results"></div>
+      <div id="stats" class="stats"></div>
+      <div id="trips"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="list" class="active" type="button"><span>📝</span>To buy <b id="list-count"></b></button>
+    <button data-tab="history" type="button"><span>🕘</span>History</button>
+  </nav>
+
+  <!-- ===== DIALOGS ===== -->
+  <dialog id="name-dialog">
+    <form method="dialog" id="name-form">
+      <h2>Who's using this phone?</h2>
+      <p class="muted">Your name is shown next to items you add, so everyone knows who asked for what.</p>
+      <input id="name-input" maxlength="40" placeholder="e.g. Sam" required>
+      <div class="actions"><button class="primary" value="ok">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2>Edit item</h2>
+      <label>Name <input id="edit-name" maxlength="100" required></label>
+      <label>Quantity <input id="edit-qty" maxlength="30" placeholder="e.g. 2, 1 kg, 6 pack"></label>
+      <label>Category <select id="edit-cat"></select></label>
+      <label>Note <input id="edit-note" maxlength="200" placeholder="Brand, size, where to buy…"></label>
+      <div class="actions">
+        <button type="button" id="edit-delete" class="danger">Delete</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="done-dialog">
+    <form method="dialog" id="done-form">
+      <h2>Done shopping 🎉</h2>
+      <p class="muted" id="done-summary"></p>
+      <label>Store <input id="done-store" list="known-stores" maxlength="80" required placeholder="Where did you shop?"></label>
+      <div class="row">
+        <label>Date <input id="done-date" type="date" required></label>
+        <label>Total (optional) <input id="done-total" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      </div>
+      <p class="muted small">Ticked items move to History. Unticked items stay on the list for next time.</p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save to history</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="log-dialog">
+    <form method="dialog" id="log-form">
+      <h2>Log a purchase</h2>
+      <p class="muted small">For online orders or anything bought without the list.</p>
+      <div class="row">
+        <label>Store <input id="log-store" list="known-stores" maxlength="80" required placeholder="e.g. Amazon"></label>
+        <label>Type
+          <select id="log-kind"><option value="online">Online</option><option value="in-store">In store</option></select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Date <input id="log-date" type="date" required></label>
+        <label>Total (optional) <input id="log-total" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      </div>
+      <label>Items — one per line, optional quantity after a comma
+        <textarea id="log-items" rows="6" required placeholder="Milk, 2 L&#10;Bread&#10;AA batteries, 8 pack"></textarea>
+      </label>
+      <label>Category for these items <select id="log-cat"></select></label>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <datalist id="known-stores"></datalist>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
