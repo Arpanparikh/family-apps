@@ -1,11 +1,12 @@
 {
   "name": "basket",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "Family shopping list and purchase history (PWA)",
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"

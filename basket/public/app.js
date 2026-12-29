@@ -28,6 +28,8 @@ let state = { version: -1, items: [], trips: [] };
 let me = localStorage.getItem('basket.name') || '';
 let pending = 0;          // in-flight requests; polling waits while > 0
 let online = true;
+let joining = false;      // true while the join screen is shown
+let invite = '';          // token from an invite link (#invite=...)
 let editingId = null;
 let storeFilter = localStorage.getItem('basket.store') || ''; // '' = all stores
 let knowledge = new Map(); // lower-case item name -> stats from history
@@ -35,6 +37,7 @@ let openTrips = new Set();
 let lastQuery = '';
 
 const $ = (sel) => document.querySelector(sel);
+const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 // ---------- utilities ----------
 
@@ -69,7 +72,11 @@ function daysAgo(s) {
 }
 
 function fmtMoney(n) {
-  return n == null ? '' : Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n == null) return '';
+  const cur = state.settings?.currency;
+  return Number(n).toLocaleString(undefined, cur
+    ? { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol' }
+    : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 let toastTimer;
@@ -77,40 +84,48 @@ function toast(msg, isError = false) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.toggle('error', isError);
+  // as a popover it also shows on top of open dialogs
+  if (el.showPopover) { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  toastTimer = setTimeout(() => { el.classList.remove('show'); el.hidePopover?.(); }, 2800);
 }
 
 function setOnline(value) {
   online = value;
-  const el = $('#sync-status');
-  el.textContent = value ? '● Live' : '● Offline';
-  el.classList.toggle('off', !value);
+  $('#sync-status').textContent = value ? '' : 'Offline';
 }
 
 // ---------- API ----------
 
+// Plain request: returns the response data or throws. A 401 means this device
+// hasn't joined (or was removed), so the join screen takes over.
+async function request(method, path, body) {
+  const res = await fetch('/api/' + path, {
+    method,
+    cache: 'no-store',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  setOnline(true);
+  if (res.status === 401) showJoin();
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
+  return data;
+}
+
+const errorText = (err) => (err instanceof TypeError ? "Can't reach the server — check your connection" : err.message);
+
+// Change the list or history; every such call answers with the full new state
 async function api(method, path, body) {
   pending++;
   try {
-    const res = await fetch('/api/' + path, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const data = await res.json().catch(() => ({}));
-    setOnline(true);
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-    applyState(data);
+    applyState(await request(method, path, body));
     return true;
   } catch (err) {
-    if (err instanceof TypeError) {
-      setOnline(false);
-      toast("Can't reach the server — check your connection", true);
-    } else {
-      toast(err.message, true);
-    }
+    if (err.status === 401) return false;
+    if (err instanceof TypeError) setOnline(false);
+    toast(errorText(err), true);
     // Re-sync to undo any optimistic changes
     refresh(true);
     return false;
@@ -120,16 +135,13 @@ async function api(method, path, body) {
 }
 
 async function refresh(force = false) {
-  if (pending > 0 && !force) return;
+  if (joining || (pending > 0 && !force)) return;
   try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    setOnline(true);
-    if (pending > 0 && !force) return;
+    const data = await request('GET', 'state');
+    if (joining || (pending > 0 && !force)) return;
     if (force || data.version !== state.version) applyState(data);
-  } catch {
-    setOnline(false);
+  } catch (err) {
+    if (!err.status) setOnline(false);
   }
 }
 
@@ -193,45 +205,79 @@ function render() {
   renderSuggestions();
   renderDatalists();
   renderHistory();
+  $('#currency').value = state.settings?.currency || '';
 }
 
 const sameStore = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 
+const itemStores = (it) => it.stores || [];
+const isFor = (it, store) => itemStores(it).some((s) => sameStore(s, store));
+
 // Items shown in the current store view: that store's items + items for "any store"
 function visibleItems() {
   if (!storeFilter) return state.items;
-  return state.items.filter((i) => !i.store || sameStore(i.store, storeFilter));
+  return state.items.filter((i) => !itemStores(i).length || isFor(i, storeFilter));
 }
 
 function renderStoreTabs() {
-  const counts = new Map(); // lower-case store -> { name, left }
-  for (const it of state.items) {
-    if (!it.store) continue;
-    const key = it.store.toLowerCase();
-    const c = counts.get(key) || { name: it.store, left: 0 };
-    if (!it.checked) c.left++;
-    counts.set(key, c);
-  }
-  if (storeFilter && !counts.has(storeFilter.toLowerCase())) counts.set(storeFilter.toLowerCase(), { name: storeFilter, left: 0 });
-  const stores = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // someone else may have removed the store you were looking at
+  if (storeFilter && state.version >= 0 && !(state.stores || []).some((s) => sameStore(s, storeFilter))) setStoreFilter('', false);
+  const stores = [...(state.stores || [])].sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, left: state.items.filter((i) => !i.checked && isFor(i, name)).length }));
   const allLeft = state.items.filter((i) => !i.checked).length;
   const tab = (value, label, n) => `<button type="button" class="store-tab ${sameStore(value, storeFilter) ? 'active' : ''}"
     data-store="${esc(value)}">${label}${n ? ` <span>${n}</span>` : ''}</button>`;
   $('#store-tabs').innerHTML = tab('', 'All', allLeft) +
-    stores.map((c) => tab(c.name, '🏬 ' + esc(c.name), c.left)).join('') +
-    `<button type="button" class="store-tab new" id="new-store-btn">+ Store</button>`;
+    stores.map((c) => tab(c.name, esc(c.name), c.left)).join('') +
+    `<button type="button" class="store-tab new" id="new-store-btn">${icon('plus')}Store</button>`;
 }
 
-function setStoreFilter(name) {
+function setStoreFilter(name, draw = true) {
   storeFilter = name;
   localStorage.setItem('basket.store', name);
-  $('#add-store').value = name;
+  addStores.set(name ? [name] : []);
+  if (!draw) return;
   renderList();
   renderSuggestions();
 }
 
+// Choose any number of stores by tapping them; none chosen means "any store"
+function makeStorePicker(sel) {
+  const el = $(sel);
+  let chosen = [];
+  const has = (name) => chosen.some((s) => sameStore(s, name));
+  const draw = () => {
+    const names = [...(state.stores || []), ...chosen.filter((c) => !(state.stores || []).some((s) => sameStore(s, c)))].sort((a, b) => a.localeCompare(b));
+    const chip = (name, label, on) => `<button type="button" class="store-tab ${on ? 'active' : ''}" aria-pressed="${on}" data-pick="${esc(name)}">${esc(label)}</button>`;
+    el.innerHTML = chip('', 'Any store', !chosen.length) + names.map((n) => chip(n, n, has(n))).join('')
+      + `<button type="button" class="store-tab new" data-new>${icon('plus')}Store</button>`;
+  };
+  el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-new]')) {
+      const name = await askStore();
+      if (name && !has(name)) chosen.push(name);
+    } else {
+      const btn = e.target.closest('[data-pick]');
+      if (!btn) return;
+      const name = btn.dataset.pick;
+      chosen = !name ? [] : has(name) ? chosen.filter((s) => !sameStore(s, name)) : [...chosen, name];
+    }
+    draw();
+  });
+  return { get: () => chosen, set(list) { chosen = [...list]; draw(); }, draw };
+}
+
+let addStores, editStores; // set up in init()
+
+// Ask for a store name and save it, so it keeps its tab even while it's empty
+async function askStore() {
+  const name = await ask({ title: 'New store', ok: 'Add', input: { placeholder: 'e.g. Pharmacy', max: 80, list: 'known-stores' } });
+  return name && await api('POST', 'stores', { name }) ? name : null;
+}
+
 function renderList() {
   renderStoreTabs();
+  addStores.draw();
   const items = visibleItems();
   const open = items.filter((i) => !i.checked);
   const ticked = items.filter((i) => i.checked);
@@ -241,12 +287,12 @@ function renderList() {
 
   if (!items.length) {
     listEl.innerHTML = storeFilter
-      ? `<div class="empty"><div class="big-emoji">🏬</div>Nothing to buy at ${esc(storeFilter)} yet.<br>Items you add now will go on the ${esc(storeFilter)} list.</div>`
-      : `<div class="empty"><div class="big-emoji">🧺</div>The list is empty.<br>Add things as soon as you notice you're running low!</div>`;
+      ? `<div class="empty">${icon('list')}Nothing to buy at ${esc(storeFilter)} yet.<br>Items you add now will go on the ${esc(storeFilter)} list.</div>`
+      : `<div class="empty">${icon('list')}The list is empty.<br>Add things as soon as you notice you're running low!</div>`;
   } else {
     // In a store view, the store's own items come first, then "any store" items
     const sections = storeFilter
-      ? [['', items.filter((i) => i.store)], [`🛍️ Any store`, items.filter((i) => !i.store)]]
+      ? [['', items.filter((i) => itemStores(i).length)], ['Any store', items.filter((i) => !itemStores(i).length)]]
       : [['', items]];
     let html = '';
     for (const [title, sectionItems] of sections) {
@@ -258,9 +304,13 @@ function renderList() {
     listEl.innerHTML = html;
   }
 
+  if (storeFilter && !state.items.some((i) => isFor(i, storeFilter))) {
+    listEl.innerHTML += `<button type="button" class="link remove-store" data-remove-store>Remove ${esc(storeFilter)} from my stores</button>`;
+  }
+
   const bar = $('#done-bar');
   bar.classList.toggle('hidden', !ticked.length);
-  $('#done-btn').textContent = `✓ Clear ${ticked.length} bought item${ticked.length === 1 ? '' : 's'}`;
+  $('#done-btn').textContent = `Clear ${ticked.length} bought item${ticked.length === 1 ? '' : 's'}`;
 }
 
 // ticked items stay in their place, crossed out, like a paper list
@@ -287,13 +337,14 @@ function categoryGroups(items) {
 function itemRow(it) {
   const meta = [];
   if (it.note) meta.push(esc(it.note));
-  if (it.store && !storeFilter) meta.push(`<span class="store-tag">🏬 ${esc(it.store)}</span>`);
+  const others = itemStores(it).filter((s) => !sameStore(s, storeFilter));
+  if (others.length) meta.push(`<span class="store-tag">${storeFilter ? 'also ' : ''}${others.map(esc).join(', ')}</span>`);
   if (it.checked && it.checkedBy) meta.push('ticked by ' + esc(it.checkedBy));
   else if (it.addedBy) meta.push('added by ' + esc(it.addedBy));
   const k = knowledge.get(it.name.toLowerCase());
   if (k && !it.checked) {
     meta.push(`last bought ${daysAgo(k.lastDate)}`);
-    const price = lastPriceText(k, storeFilter || it.store);
+    const price = lastPriceText(k, storeFilter || (itemStores(it).length === 1 ? itemStores(it)[0] : ''));
     if (price) meta.push(`<span class="price">${price}</span>`);
   }
   return `<li class="item ${it.checked ? 'checked' : ''}" data-id="${esc(it.id)}">
@@ -304,12 +355,13 @@ function itemRow(it) {
         ${meta.length ? `<span class="meta">${meta.join(' · ')}</span>` : ''}
       </span>
     </button>
-    <button class="icon-btn" data-action="edit" aria-label="Edit ${esc(it.name)}" type="button">✎</button>
+    <button class="icon-btn" data-action="edit" aria-label="Edit ${esc(it.name)}" type="button">${icon('edit')}</button>
   </li>`;
 }
 
 function renderSuggestions() {
-  const onList = onListNames();
+  // in a store view, also offer things that are only on another store's list
+  const onList = new Set(visibleItems().map((i) => i.name.toLowerCase()));
   const picks = [...knowledge.values()]
     .filter((k) => !onList.has(k.name.toLowerCase()))
     .sort((a, b) => b.count - a.count || b.lastDate.localeCompare(a.lastDate))
@@ -325,7 +377,7 @@ function renderDatalists() {
   const names = [...knowledge.values()].map((k) => k.name).sort((a, b) => a.localeCompare(b));
   $('#known-items').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
   const seen = new Set();
-  const stores = [...state.items.map((i) => i.store).filter(Boolean),
+  const stores = [...(state.stores || []),
     ...[...state.trips].sort((a, b) => b.date.localeCompare(a.date)).map((t) => t.store)]
     .filter((st) => !seen.has(st.toLowerCase()) && seen.add(st.toLowerCase()));
   $('#known-stores').innerHTML = stores.map((s) => `<option value="${esc(s)}">`).join('');
@@ -346,7 +398,7 @@ function renderHistory() {
       ? `<ul class="results">` + matches.map((k) => `<li>
           <div><b>${esc(k.name)}</b>${k.lastQty ? ` <span class="qty-tag">${esc(k.lastQty)}</span>` : ''}</div>
           <div class="meta">Last bought <b>${esc(fmtDate(k.lastDate))}</b> (${daysAgo(k.lastDate)}) at <b>${esc(k.lastStore)}</b> · bought ${k.count}×${avgGap(k)}</div>
-          ${k.prices.length ? `<div class="meta">💰 Last paid <span class="price">${lastPriceText(k)}</span>${cheapestText(k) ? ' · ' + cheapestText(k) : ''}</div>` : ''}
+          ${k.prices.length ? `<div class="meta">Last paid <span class="price">${lastPriceText(k)}</span>${cheapestText(k) ? ' · ' + cheapestText(k) : ''}</div>` : ''}
           <button type="button" class="chip" data-name="${esc(k.name)}">+ Add to list</button>
         </li>`).join('') + `</ul>`
       : `<div class="empty small">No items matching “${esc(q)}”.</div>`;
@@ -374,12 +426,23 @@ function renderHistory() {
   if (!lastQuery) openTrips = new Set([...tripsEl.querySelectorAll('details[open]')].map((d) => d.dataset.trip));
   lastQuery = q;
   if (!state.trips.length) {
-    tripsEl.innerHTML = `<div class="empty"><div class="big-emoji">🕘</div>No purchases yet.<br>Tick items off while shopping, then tap <b>Clear bought items</b> — or log an online order with <b>+ Log purchase</b>.</div>`;
+    tripsEl.innerHTML = `<div class="empty">${icon('history')}No purchases yet.<br>Tick items off while shopping, then tap <b>Clear bought items</b> — or log an online order with <b>+ Add purchase</b>.</div>`;
     return;
   }
   if (q && shown.length) tripsEl.innerHTML = `<h3 class="group">Purchases containing “${esc(q)}”</h3>`;
   else tripsEl.innerHTML = '';
-  tripsEl.innerHTML += shown.map((t) => tripCard(t, q)).join('');
+  let html = '';
+  let shownMonth = '';
+  for (const t of shown) {
+    // a heading per month, with what was spent
+    if (!q && t.date.slice(0, 7) !== shownMonth) {
+      shownMonth = t.date.slice(0, 7);
+      const sum = shown.filter((x) => x.date.startsWith(shownMonth)).reduce((n, x) => n + (x.total || 0), 0);
+      html += `<h3 class="month">${esc(parseDate(t.date).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<span>${sum ? fmtMoney(sum) : ''}</span></h3>`;
+    }
+    html += tripCard(t, q);
+  }
+  tripsEl.innerHTML += html;
 }
 
 function avgGap(k) {
@@ -448,13 +511,18 @@ function wirePriceSum(container, totalInput) {
 
 // ---------- actions ----------
 
-async function addItem(name, qty = '', category = '', store = storeFilter) {
+async function addItem(name, qty = '', category = '', stores = storeFilter ? [storeFilter] : []) {
   name = name.trim();
   if (!name) return false;
   const k = knowledge.get(name.toLowerCase());
   if (!category) category = k?.category || 'Other';
-  const ok = await api('POST', 'items', { name, qty, category, store, by: me });
-  if (ok) toast(`Added ${name}${store ? ' for ' + store : ''}`);
+  const same = (i) => !i.checked && i.name.toLowerCase() === name.toLowerCase();
+  const before = state.items.find(same);
+  const ok = await api('POST', 'items', { name, qty, category, stores });
+  if (ok) {
+    const now = itemStores(state.items.find(same) || {});
+    toast(before ? `${before.name} is now for ${now.join(', ')}` : `Added ${name}${stores.length ? ' for ' + stores.join(', ') : ''}`);
+  }
   return ok;
 }
 
@@ -464,7 +532,7 @@ function toggleItem(id) {
   // optimistic update so ticking feels instant in the shop
   it.checked = !it.checked;
   renderList();
-  api('PATCH', 'items/' + id, { checked: it.checked, by: me });
+  api('PATCH', 'items/' + id, { checked: it.checked });
 }
 
 function openEdit(id) {
@@ -475,7 +543,7 @@ function openEdit(id) {
   $('#edit-qty').value = it.qty || '';
   $('#edit-cat').value = CAT_NAMES.includes(it.category) ? it.category : 'Other';
   $('#edit-note').value = it.note || '';
-  $('#edit-store').value = it.store || '';
+  editStores.set(itemStores(it));
   openDialog('#edit-dialog');
 }
 
@@ -501,8 +569,31 @@ function totalIsSum(t) {
 
 function openDialog(sel) {
   const d = $(sel);
+  if (d.open) return;
   d.returnValue = '';
   d.showModal();
+}
+
+// In-app replacement for the browser's confirm() and prompt().
+// Resolves to true (or the typed text), or null when cancelled.
+function ask({ title, text = '', ok, danger = false, input = null }) {
+  const d = $('#ask-dialog');
+  const field = $('#ask-input');
+  $('#ask-title').textContent = title;
+  $('#ask-text').textContent = text;
+  $('#ask-ok').textContent = ok;
+  $('#ask-ok').className = danger ? 'primary destructive' : 'primary';
+  field.classList.toggle('hidden', !input);
+  field.required = Boolean(input);
+  field.value = input?.value || '';
+  field.placeholder = input?.placeholder || '';
+  field.maxLength = input?.max || 100;
+  if (input?.list) field.setAttribute('list', input.list); else field.removeAttribute('list');
+  openDialog('#ask-dialog');
+  if (input) field.select();
+  return new Promise((resolve) => {
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? (input ? field.value.trim() || null : true) : null), { once: true });
+  });
 }
 
 async function readdTrip(id) {
@@ -514,7 +605,7 @@ async function readdTrip(id) {
   let added = 0;
   for (const i of todo) {
     // eslint-disable-next-line no-await-in-loop
-    if (await api('POST', 'items', { name: i.name, qty: i.qty, category: i.category, by: me })) added++;
+    if (await api('POST', 'items', { name: i.name, qty: i.qty, category: i.category })) added++;
   }
   toast(`Added ${added} item${added === 1 ? '' : 's'} to the list`);
 }
@@ -525,22 +616,239 @@ function fillCategorySelect(sel, selected = 'Other') {
   $(sel).innerHTML = CATEGORIES.map(([n, e]) => `<option value="${esc(n)}" ${n === selected ? 'selected' : ''}>${e} ${esc(n)}</option>`).join('');
 }
 
+const TITLES = { list: 'To buy', history: 'History', settings: 'Settings' };
+
 function switchTab(name) {
+  $('#page-title').textContent = TITLES[name];
+  document.body.dataset.tab = name;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   window.scrollTo(0, 0);
 }
 
-function askName() {
-  $('#name-input').value = me;
-  openDialog('#name-dialog');
+// ---------- joining ----------
+
+function setMe(name) {
+  me = name;
+  localStorage.setItem('basket.name', me);
+  updateWho();
 }
 
+function showJoin() {
+  if (joining) return;
+  joining = true;
+  document.querySelectorAll('dialog[open]').forEach((d) => { d.returnValue = ''; d.close(); });
+  applyState({ version: -1, items: [], trips: [] }); // nothing stays readable on a removed device
+  document.body.classList.add('locked');
+  switchTab('list');
+  $('#join-screen').classList.remove('hidden');
+  $('#join-name').value = me;
+  $('#join-error').textContent = '';
+  updateJoinForm();
+}
+
+function updateJoinForm() {
+  $('#join-code-row').classList.toggle('hidden', Boolean(invite));
+  $('#join-code').required = !invite;
+  $('#join-intro').textContent = invite
+    ? "You've been invited! Just enter your name."
+    : 'Open an invite link from someone in the family, or enter the family code. The code is also shown in the Basket window on the computer running it.';
+}
+
+// The token sits after the # so it is never sent or logged as part of a web address
+function readInvite() {
+  const m = location.hash.match(/^#invite=([\w-]+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  invite = m[1];
+  if (joining) updateJoinForm();
+}
+
+async function submitJoin(e) {
+  e.preventDefault();
+  const btn = $('#join-form button[type=submit]');
+  btn.disabled = true;
+  $('#join-error').textContent = '';
+  try {
+    const { name } = await request('POST', 'join', {
+      name: $('#join-name').value, ...(invite ? { invite } : { code: $('#join-code').value }),
+    });
+    setMe(name);
+    invite = '';
+    joining = false;
+    $('#join-code').value = '';
+    $('#join-screen').classList.add('hidden');
+    document.body.classList.remove('locked');
+    loadSession().catch(() => {}); // only for the version number
+    refresh(true);
+  } catch (err) {
+    $('#join-error').textContent = errorText(err);
+    if (invite && err.status === 403) { invite = ''; updateJoinForm(); }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- settings ----------
+
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'INR', 'PKR', 'BDT', 'LKR', 'JPY', 'CNY', 'KRW', 'SGD', 'MYR', 'IDR',
+  'PHP', 'THB', 'VND', 'AED', 'SAR', 'ILS', 'TRY', 'EGP', 'NGN', 'KES', 'ZAR', 'BRL', 'MXN', 'ARS', 'CLP', 'COP', 'CHF', 'SEK', 'NOK',
+  'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'UAH'];
+
+// Run something that talks to the server, showing any error as a toast
+async function attempt(fn) {
+  try { await fn(); } catch (err) { if (err.status !== 401) toast(errorText(err), true); }
+}
+
+function renderFamily({ code, devices }) {
+  $('#family-code').textContent = code;
+  $('#devices').innerHTML = [...devices].sort((a, b) => b.current - a.current || a.name.localeCompare(b.name)).map((d) => {
+    const seen = new Date(d.lastSeen);
+    const day = `${seen.getFullYear()}-${seen.getMonth() + 1}-${seen.getDate()}`;
+    return `<li><span class="avatar">${esc(initial(d.name))}</span><span class="text"><span class="name">${esc(d.name)}</span>
+      <span class="meta">${esc(d.label)} · ${d.current ? 'this device' : 'last used ' + daysAgo(day)}</span></span>
+      ${d.current ? '' : `<button type="button" class="link danger" data-remove="${esc(d.id)}" data-who="${esc(d.name)}">Remove</button>`}</li>`;
+  }).join('');
+}
+
+async function newInvite() {
+  const { token, minutes, homeUrl } = await request('POST', 'family/invite');
+  // "localhost" only works on this computer, so use its Wi-Fi address instead
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  $('#invite-link').value = `${local && homeUrl ? homeUrl : location.origin}/#invite=${token}`;
+  $('#invite-share').textContent = navigator.share ? 'Share' : 'Copy';
+  $('#invite-hint').textContent = `Works for ${minutes} minutes, for as many people as you send it to.`;
+}
+
+async function shareInvite() {
+  const input = $('#invite-link');
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Join our Basket', url: input.value }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  // the clipboard API needs https; the older way also works over plain Wi-Fi
+  input.select();
+  toast(document.execCommand('copy') ? 'Link copied' : 'Press and hold the link to copy it');
+}
+
+// One row per item. The purchase total is only on its first row, so the column can be summed.
+function exportHistory() {
+  if (!state.trips.length) return toast('No purchases to download yet');
+  const cell = (v) => {
+    let s = String(v ?? '');
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // don't let a spreadsheet run it as a formula
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [['Date', 'Store', 'Type', 'Item', 'Quantity', 'Category', 'Price', 'Purchase total', 'Saved by']];
+  for (const t of [...state.trips].sort((a, b) => a.date.localeCompare(b.date))) {
+    t.items.forEach((i, n) => rows.push([t.date, t.store, t.kind === 'online' ? 'Online' : 'In store',
+      i.name, i.qty, i.category, i.price, n ? '' : t.total, t.createdBy]));
+  }
+  const csv = '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'); // the first character makes Excel read accents correctly
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `basket-history-${today()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+function fillCurrencies() {
+  const names = new Intl.DisplayNames(undefined, { type: 'currency' });
+  $('#currency').innerHTML = '<option value="">None</option>' +
+    CURRENCIES.map((c) => `<option value="${c}">${c} – ${esc(names.of(c))}</option>`).join('');
+}
+
+function wireSettings() {
+  $('#join-form').addEventListener('submit', submitJoin);
+  $('#who-btn').addEventListener('click', () => switchTab('settings'));
+
+  $('#profile-btn').addEventListener('click', async () => {
+    const name = await ask({ title: 'Your name', text: 'Shown next to items you add.', ok: 'Save', input: { value: me, max: 40 } });
+    if (name) attempt(async () => { setMe((await request('PATCH', 'session', { name })).name); toast('Name saved'); });
+  });
+
+  $('#invite-btn').addEventListener('click', () => attempt(async () => {
+    await newInvite();
+    renderFamily(await request('GET', 'family'));
+    openDialog('#invite-dialog');
+  }));
+  $('#invite-share').addEventListener('click', shareInvite);
+  $('#new-code-btn').addEventListener('click', async () => {
+    if (!await ask({ title: 'Change the family code?', text: 'The old code and any invite links stop working. Devices that already joined stay signed in.', ok: 'Change code' })) return;
+    attempt(async () => {
+      renderFamily(await request('POST', 'family/code'));
+      await newInvite(); // the link on screen was just cancelled
+      toast('Family code changed');
+    });
+  });
+
+  $('#devices-btn').addEventListener('click', () => attempt(async () => {
+    renderFamily(await request('GET', 'family'));
+    openDialog('#devices-dialog');
+  }));
+  $('#devices').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-remove]');
+    if (!btn || !await ask({ title: `Remove ${btn.dataset.who}'s device?`, text: "It's signed out straight away, and the family code changes so it can't rejoin.", ok: 'Remove', danger: true })) return;
+    attempt(async () => {
+      renderFamily(await request('DELETE', 'family/devices/' + btn.dataset.remove));
+      toast('Device removed');
+    });
+  });
+
+  const theme = localStorage.getItem('basket.theme') || 'auto';
+  $(`#theme input[value="${theme}"]`).checked = true;
+  $('#theme').addEventListener('change', (e) => {
+    localStorage.setItem('basket.theme', e.target.value);
+    applyTheme();
+  });
+
+  fillCurrencies();
+  $('#currency').addEventListener('change', async (e) => {
+    if (await api('PATCH', 'settings', { currency: e.target.value })) toast('Currency saved');
+  });
+
+  $('#export-btn').addEventListener('click', exportHistory);
+  $('#leave-btn').addEventListener('click', async () => {
+    if (!await ask({ title: 'Sign out?', text: "You'll need an invite link or the family code to get back in.", ok: 'Sign out', danger: true })) return;
+    attempt(async () => { await request('DELETE', 'session'); showJoin(); });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) e.target.closest('dialog').close();
+  });
+}
+
+async function loadSession() {
+  const { name, appVersion } = await request('GET', 'session');
+  setMe(name);
+  $('#about').textContent = `Basket ${appVersion}`;
+}
+
+// On opening the app: check this device is known (which also renews its sign-in)
+async function startSession() {
+  readInvite();
+  window.addEventListener('hashchange', readInvite);
+  try {
+    await loadSession();
+    invite = '';
+  } catch (err) {
+    if (!err.status) setOnline(false);
+  }
+  refresh(true);
+}
+
+const initial = (name) => ([...name.trim()][0] || '?').toUpperCase();
+
 function updateWho() {
-  $('#who-btn').textContent = '👤 ' + (me || 'Set name');
+  $('#who-btn').textContent = $('#profile-avatar').textContent = initial(me);
+  $('#who-btn').setAttribute('aria-label', `${me || 'You'}: open settings`);
+  $('#profile-name').textContent = me;
 }
 
 function init() {
+  addStores = makeStorePicker('#add-stores');
+  editStores = makeStorePicker('#edit-stores');
+  addStores.set(storeFilter ? [storeFilter] : []);
   fillCategorySelect('#add-cat');
   fillCategorySelect('#edit-cat');
   fillCategorySelect('#log-cat');
@@ -550,26 +858,30 @@ function init() {
   document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
   // add form
+  const showMore = () => $('#add-form').classList.toggle('open', Boolean($('#add-name').value.trim()));
   $('#add-name').addEventListener('input', (e) => {
+    showMore();
     const k = knowledge.get(e.target.value.trim().toLowerCase());
     if (k) $('#add-cat').value = CAT_NAMES.includes(k.category) ? k.category : 'Other';
   });
   $('#add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const nameEl = $('#add-name');
-    const ok = await addItem(nameEl.value, $('#add-qty').value.trim(), $('#add-cat').value, $('#add-store').value.trim());
+    const ok = await addItem(nameEl.value, $('#add-qty').value.trim(), $('#add-cat').value, addStores.get());
     if (ok) {
       nameEl.value = '';
       $('#add-qty').value = '';
+      $('#add-cat').value = 'Other';
+      addStores.set(storeFilter ? [storeFilter] : []);
+      showMore();
       nameEl.focus();
     }
   });
 
   // store tabs
-  $('#add-store').value = storeFilter;
-  $('#store-tabs').addEventListener('click', (e) => {
+  $('#store-tabs').addEventListener('click', async (e) => {
     if (e.target.closest('#new-store-btn')) {
-      const name = (prompt('Store name (e.g. Costco, Pharmacy, Amazon):') || '').trim().slice(0, 80);
+      const name = await askStore();
       if (name) setStoreFilter(name);
       return;
     }
@@ -578,7 +890,13 @@ function init() {
   });
 
   // list clicks
-  $('#list').addEventListener('click', (e) => {
+  $('#list').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-remove-store]')) {
+      const name = storeFilter;
+      if (await ask({ title: `Remove ${name}?`, text: 'Only its tab goes away. Past purchases stay in History.', ok: 'Remove', danger: true })
+        && await api('DELETE', 'stores', { name })) toast(`${name} removed`);
+      return;
+    }
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const id = btn.closest('.item').dataset.id;
@@ -600,46 +918,13 @@ function init() {
       qty: $('#edit-qty').value,
       category: $('#edit-cat').value,
       note: $('#edit-note').value,
-      store: $('#edit-store').value,
+      stores: editStores.get(),
     });
   });
   $('#edit-delete').addEventListener('click', () => {
     const id = editingId;
     $('#edit-dialog').close('delete');
     api('DELETE', 'items/' + id).then((ok) => ok && toast('Item removed'));
-  });
-
-  // done shopping
-  $('#done-btn').addEventListener('click', () => {
-    // only the ticked items in the current store view
-    const tickedItems = visibleItems().filter((i) => i.checked).sort((a, b) => a.name.localeCompare(b.name));
-    const n = tickedItems.length;
-    const left = visibleItems().length - n;
-    $('#done-summary').textContent = `${n} ticked item${n === 1 ? '' : 's'} will be saved to History` + (left ? `; ${left} unticked stay on the list.` : '.');
-    $('#done-date').value = today();
-    $('#done-total').value = '';
-    // pre-fill the store: the store you're viewing, or the one store all ticked items are for
-    const itemStores = [...new Set(tickedItems.map((i) => (i.store || '').toLowerCase()))];
-    const guess = storeFilter || (itemStores.length === 1 && itemStores[0] ? tickedItems[0].store : '');
-    $('#done-store').value = guess;
-    $('#done-items').innerHTML = priceRows(tickedItems.map((i) => ({ key: i.id, name: i.name, qty: i.qty })), guess);
-    wirePriceSum($('#done-items'), $('#done-total'));
-    openDialog('#done-dialog');
-    if (!$('#done-store').value) $('#done-store').focus();
-  });
-  $('#done-dialog').addEventListener('close', async () => {
-    if ($('#done-dialog').returnValue !== 'save') return;
-    const ok = await api('POST', 'trips', {
-      fromList: true,
-      itemIds: Object.keys(readPrices($('#done-items'))),
-      store: $('#done-store').value,
-      date: $('#done-date').value,
-      total: $('#done-total').value,
-      prices: readPrices($('#done-items')),
-      kind: 'in-store',
-      by: me,
-    });
-    if (ok) { toast('Saved to history 👍'); $('#done-store').value = ''; }
   });
 
   $('#trip-dialog').addEventListener('close', async () => {
@@ -658,42 +943,11 @@ function init() {
 
   // history
   $('#search').addEventListener('input', renderHistory);
-  $('#log-btn').addEventListener('click', () => {
-    $('#log-date').value = today();
-    openDialog('#log-dialog');
-  });
-  $('#log-dialog').addEventListener('close', async () => {
-    if ($('#log-dialog').returnValue !== 'save') return;
-    const fallbackCat = $('#log-cat').value;
-    const items = $('#log-items').value.split('\n').map((line) => {
-      // "name, qty, price" - qty and price are optional; a last part that is a plain number is the price
-      const parts = line.split(',').map((x) => x.trim());
-      const name = parts.shift();
-      let price = '';
-      if (parts.length >= 2 && /^\d+(\.\d+)?$/.test(parts[parts.length - 1].replace(/^[^\d.]+/, ''))) {
-        price = parts.pop().replace(/^[^\d.]+/, '');
-      }
-      const k = knowledge.get(name.toLowerCase());
-      return { name, qty: parts.join(', '), price, category: k?.category || fallbackCat };
-    }).filter((i) => i.name);
-    const ok = await api('POST', 'trips', {
-      store: $('#log-store').value,
-      kind: $('#log-kind').value,
-      date: $('#log-date').value,
-      total: $('#log-total').value,
-      items,
-      by: me,
-    });
-    if (ok) {
-      toast('Purchase saved 👍');
-      $('#log-form').reset();
-    }
-  });
-  $('#trips').addEventListener('click', (e) => {
+  $('#trips').addEventListener('click', async (e) => {
     const del = e.target.closest('[data-delete-trip]');
     if (del) {
       const t = state.trips.find((x) => x.id === del.dataset.deleteTrip);
-      if (t && confirm(`Delete the ${t.store} purchase from ${fmtDate(t.date)}? This can't be undone.`)) {
+      if (t && await ask({ title: 'Delete this purchase?', text: `${t.store}, ${fmtDate(t.date)}. This can't be undone.`, ok: 'Delete', danger: true })) {
         api('DELETE', 'trips/' + t.id).then((ok) => ok && toast('Purchase deleted'));
       }
       return;
@@ -704,19 +958,12 @@ function init() {
     if (re) readdTrip(re.dataset.readd);
   });
 
-  // name
-  $('#who-btn').addEventListener('click', askName);
-  $('#name-dialog').addEventListener('cancel', (e) => { if (!me) e.preventDefault(); });
-  $('#name-form').addEventListener('submit', () => {
-    me = $('#name-input').value.trim().slice(0, 40);
-    localStorage.setItem('basket.name', me);
-    updateWho();
-  });
-  if (!me) askName();
+  Import.wire();
+  wireSettings();
 
   // sync
   render();
-  refresh(true);
+  startSession();
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('online', () => refresh());
@@ -727,4 +974,4 @@ function init() {
   }
 }
 
-init();
+document.addEventListener('DOMContentLoaded', init);

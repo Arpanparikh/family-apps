@@ -13,13 +13,61 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <script>
+    // Set light/dark before anything is drawn, so the page doesn't flash
+    (function () {
+      var dark = matchMedia('(prefers-color-scheme: dark)');
+      window.applyTheme = function () {
+        var t = localStorage.getItem('basket.theme');
+        var isDark = t === 'dark' || (t !== 'light' && dark.matches);
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        document.querySelector('meta[name=theme-color]').content = isDark ? '#121614' : '#f6f7f5';
+      };
+      applyTheme();
+      dark.addEventListener('change', applyTheme);
+    })();
+  </script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5M3.5 18l1.3 1.3 2.5-2.5"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19 4 20zM14.5 6l3.5 3.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-invite" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="3.8"/><path d="M2.5 20c.5-4 3-6 7-6s6.5 2 7 6M19 7v6M16 10h6"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></symbol>
+    <symbol id="i-money" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4.5 20h15"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3.5l1.5-2.5h6L16.5 8H20a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19H4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4.5 4.5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h4.5M8.5 13h7M8.5 16.5h5"/></symbol>
+  </svg>
+
+  <!-- Shown until this device has joined -->
+  <section id="join-screen" class="join hidden">
+    <form id="join-form">
+      <img src="/icons/icon.svg" alt="" width="64" height="64">
+      <h1>Join the family basket</h1>
+      <p class="muted" id="join-intro"></p>
+      <label>Your name <input id="join-name" maxlength="40" placeholder="e.g. Sam" required autocomplete="given-name"></label>
+      <label id="join-code-row">Family code
+        <input id="join-code" maxlength="20" placeholder="ABCD-2345" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <p id="join-error" class="error-text" role="alert"></p>
+      <button class="primary" type="submit">Join</button>
+      <p class="muted small">You only do this once. This device will be remembered.</p>
+    </form>
+  </section>
+
   <header class="topbar">
-    <h1>🧺 Basket</h1>
-    <span id="sync-status" class="sync" title="Sync status"></span>
-    <button id="who-btn" class="who" type="button" title="Change your name"></button>
+    <h1 id="page-title">To buy</h1>
+    <span id="sync-status" class="sync" role="status"></span>
+    <button id="who-btn" class="avatar" type="button"></button>
   </header>
 
   <main>
@@ -28,11 +76,16 @@
       <div id="store-tabs" class="store-tabs"></div>
 
       <form id="add-form" class="add-form" autocomplete="off">
-        <input id="add-name" list="known-items" placeholder="Add an item…" maxlength="100" required enterkeyhint="done">
-        <input id="add-qty" placeholder="Qty" maxlength="30" class="qty">
-        <select id="add-cat" aria-label="Category"></select>
-        <input id="add-store" list="known-stores" placeholder="Any store" maxlength="80" aria-label="Store" class="store">
-        <button type="submit" class="primary">Add</button>
+        <div class="add-main">
+          <input id="add-name" list="known-items" placeholder="Add an item" aria-label="Add an item" maxlength="100" required enterkeyhint="done">
+          <button type="submit" class="primary" aria-label="Add"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        </div>
+        <!-- appears once you start typing -->
+        <div class="add-more">
+          <input id="add-qty" placeholder="Qty" aria-label="Quantity" maxlength="30">
+          <select id="add-cat" aria-label="Category"></select>
+          <div id="add-stores" class="store-pick" role="group" aria-label="Stores"></div>
+        </div>
       </form>
       <datalist id="known-items"></datalist>
 
@@ -48,28 +101,95 @@
     <!-- ===== HISTORY TAB ===== -->
     <section id="tab-history" class="tab">
       <div class="history-tools">
-        <input id="search" type="search" placeholder="Search: when did we last buy…?" autocomplete="off">
-        <button id="log-btn" class="primary" type="button">+ Log purchase</button>
+        <label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search items or stores" autocomplete="off"></label>
+        <button id="log-btn" class="primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add purchase</button>
       </div>
       <div id="search-results"></div>
       <div id="stats" class="stats"></div>
       <div id="trips"></div>
     </section>
+
+    <!-- ===== SETTINGS TAB ===== -->
+    <section id="tab-settings" class="tab">
+      <button id="profile-btn" class="profile" type="button">
+        <span class="avatar" id="profile-avatar"></span>
+        <span class="text"><span class="name" id="profile-name"></span><span class="meta">Change your name</span></span>
+        <svg class="i" aria-hidden="true"><use href="#i-next"/></svg>
+      </button>
+
+      <h2 class="set-head">Family</h2>
+      <div class="set-group">
+        <button id="invite-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-invite"/></svg><span>Invite someone</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+        <button id="devices-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><span>Joined devices</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+
+      <h2 class="set-head">Preferences</h2>
+      <div class="set-group">
+        <div class="set-row"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg><span>Appearance</span>
+          <span class="segmented" id="theme" role="radiogroup" aria-label="Appearance">
+            <label><input type="radio" name="theme" value="auto"><span>Auto</span></label>
+            <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+            <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+          </span>
+        </div>
+        <label class="set-row"><svg class="i" aria-hidden="true"><use href="#i-money"/></svg><span>Currency<span class="meta">Same for the whole family</span></span>
+          <select id="currency"></select></label>
+      </div>
+
+      <h2 class="set-head">Data</h2>
+      <div class="set-group">
+        <button id="export-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span>Download purchase history<span class="meta">Opens in Excel or Google Sheets</span></span></button>
+      </div>
+
+      <div class="set-group last">
+        <button id="leave-btn" class="set-row danger" type="button"><svg class="i" aria-hidden="true"><use href="#i-leave"/></svg><span>Sign out on this device</span></button>
+      </div>
+      <p class="about" id="about"></p>
+    </section>
   </main>
 
-  <nav class="tabbar">
-    <button data-tab="list" class="active" type="button"><span>📝</span>To buy <b id="list-count"></b></button>
-    <button data-tab="history" type="button"><span>🕘</span>History</button>
+  <nav class="tabbar" aria-label="Main">
+    <div class="brand"><img src="/icons/icon.svg" alt="" width="32" height="32">Basket</div>
+    <button data-tab="list" class="active" type="button"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>To buy</span><b id="list-count"></b></button>
+    <button data-tab="history" type="button"><svg class="i" aria-hidden="true"><use href="#i-history"/></svg><span>History</span></button>
+    <button data-tab="settings" type="button"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
   </nav>
 
   <!-- ===== DIALOGS ===== -->
-  <dialog id="name-dialog">
-    <form method="dialog" id="name-form">
-      <h2>Who's using this phone?</h2>
-      <p class="muted">Your name is shown next to items you add, so everyone knows who asked for what.</p>
-      <input id="name-input" maxlength="40" placeholder="e.g. Sam" required>
-      <div class="actions"><button class="primary" value="ok">Save</button></div>
+  <!-- Small question: confirm something, or type one short text -->
+  <dialog id="ask-dialog">
+    <form method="dialog">
+      <h2 id="ask-title"></h2>
+      <p class="muted" id="ask-text"></p>
+      <input id="ask-input" aria-labelledby="ask-title">
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" data-close>Cancel</button>
+        <button value="ok" id="ask-ok"></button>
+      </div>
     </form>
+  </dialog>
+
+  <dialog id="invite-dialog">
+    <h2>Invite someone</h2>
+    <p class="muted">Send this link. They open it on your home Wi-Fi and enter their name.</p>
+    <div class="copy-row">
+      <input id="invite-link" readonly aria-label="Invite link">
+      <button id="invite-share" class="primary" type="button">Copy</button>
+    </div>
+    <p class="muted small" id="invite-hint"></p>
+    <div class="code-box">
+      <span class="text"><span class="meta">Or use the family code</span><b id="family-code"></b></span>
+      <button id="new-code-btn" class="link" type="button">Change code</button>
+    </div>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="devices-dialog">
+    <h2>Joined devices</h2>
+    <p class="muted">Devices not used for 30 days are signed out automatically.</p>
+    <ul id="devices" class="devices"></ul>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
   </dialog>
 
   <dialog id="edit-dialog">
@@ -78,12 +198,13 @@
       <label>Name <input id="edit-name" maxlength="100" required></label>
       <label>Quantity <input id="edit-qty" maxlength="30" placeholder="e.g. 2, 1 kg, 6 pack"></label>
       <label>Category <select id="edit-cat"></select></label>
-      <label>Store <input id="edit-store" list="known-stores" maxlength="80" placeholder="Any store"></label>
+      <div class="field"><span>Stores (choose one or more)</span>
+        <div id="edit-stores" class="store-pick" role="group" aria-label="Stores"></div></div>
       <label>Note <input id="edit-note" maxlength="200" placeholder="Brand, size, where to buy…"></label>
       <div class="actions">
         <button type="button" id="edit-delete" class="danger">Delete</button>
         <span class="spacer"></span>
-        <button value="cancel" formnovalidate>Cancel</button>
+        <button type="button" data-close>Cancel</button>
         <button value="save" class="primary">Save</button>
       </div>
     </form>
@@ -91,26 +212,28 @@
 
   <dialog id="done-dialog">
     <form method="dialog" id="done-form">
-      <h2>Save bought items 🎉</h2>
+      <h2>Save bought items</h2>
       <p class="muted" id="done-summary"></p>
       <label>Store <input id="done-store" list="known-stores" maxlength="80" required placeholder="Where did you shop?"></label>
       <div class="row">
         <label>Date <input id="done-date" type="date" required></label>
         <label>Total (optional) <input id="done-total" type="number" min="0" step="0.01" inputmode="decimal"></label>
       </div>
+      <label class="hidden">This looks like a purchase already in History <select id="done-target"></select></label>
       <div class="prices-head">Prices <span class="muted small">(optional — fill in what you know)</span></div>
       <div id="done-items" class="price-list"></div>
+      <button type="button" id="done-scan" class="with-icon"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Fill in prices from the receipt</button>
       <div class="actions">
         <span class="spacer"></span>
-        <button value="cancel" formnovalidate>Cancel</button>
-        <button value="save" class="primary">Save to history</button>
+        <button type="button" data-close>Cancel</button>
+        <button value="save" class="primary" id="done-save">Save to history</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="log-dialog">
     <form method="dialog" id="log-form">
-      <h2>Log a purchase</h2>
+      <h2>Type in a purchase</h2>
       <p class="muted small">For online orders or anything bought without the list.</p>
       <div class="row">
         <label>Store <input id="log-store" list="known-stores" maxlength="80" required placeholder="e.g. Amazon"></label>
@@ -125,11 +248,64 @@
       <label>Items — one per line: name, quantity, price (quantity and price optional)
         <textarea id="log-items" rows="6" required placeholder="Milk, 2 L, 3.49&#10;Bread&#10;AA batteries, 8 pack, 9.99"></textarea>
       </label>
+      <label class="hidden">This looks like a purchase already in History <select id="log-target"></select></label>
       <label>Category for these items <select id="log-cat"></select></label>
       <div class="actions">
         <span class="spacer"></span>
-        <button value="cancel" formnovalidate>Cancel</button>
+        <button type="button" data-close>Cancel</button>
         <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add purchase: how? -->
+  <dialog id="add-dialog">
+    <h2>Add a purchase</h2>
+    <div class="set-group">
+      <button type="button" class="set-row" id="add-scan"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><span>Scan a receipt<span class="meta">Take a photo with the camera</span></span></button>
+      <button type="button" class="set-row" id="add-file"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span>Import a PDF or photo<span class="meta">Order emails, invoices, saved pictures</span></span></button>
+      <button type="button" class="set-row" id="add-type"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg><span>Type it in</span></button>
+    </div>
+    <p class="muted small">Receipts are read on this device and never sent to another company.</p>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Cancel</button></div>
+    <input type="file" id="scan-file" accept="image/*" capture="environment" hidden>
+    <input type="file" id="import-file" accept="application/pdf,.pdf,image/*" multiple hidden>
+  </dialog>
+
+  <dialog id="reading-dialog">
+    <h2>Reading the receipt…</h2>
+    <p class="muted">This can take a little while, especially the first time.</p>
+    <progress id="reading-bar" max="1" aria-label="Progress"></progress>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Cancel</button></div>
+  </dialog>
+
+  <!-- Check what was read before saving -->
+  <dialog id="review-dialog">
+    <form id="review-form">
+      <h2>Check the purchase</h2>
+      <div class="row">
+        <label>Store <input id="rev-store" list="known-stores" maxlength="80" required></label>
+        <label>Type
+          <select id="rev-kind"><option value="online">Online</option><option value="in-store">In store</option></select></label>
+      </div>
+      <div class="row">
+        <label>Date <input id="rev-date" type="date" required></label>
+        <label>Total <input id="rev-total" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      </div>
+      <p class="small warn hidden" id="rev-date-note">No date found on the receipt, so this is today's date.</p>
+      <label class="hidden">This looks like a purchase already in History <select id="rev-target"></select></label>
+      <p class="small warn hidden" id="rev-again">This receipt seems to be in History already. Saving updates it and doesn't add it twice.</p>
+      <div id="rev-items" class="rev-items"></div>
+      <button type="button" id="rev-add" class="with-icon"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add an item</button>
+      <p class="small" id="rev-sum" role="status"></p>
+      <div id="rev-loose">
+        <div class="prices-head">In Basket, but not found on the receipt</div>
+        <div id="rev-loose-items" class="price-list"></div>
+      </div>
+      <div class="actions sticky">
+        <span class="spacer"></span>
+        <button type="button" data-close>Cancel</button>
+        <button class="primary" id="rev-save"></button>
       </div>
     </form>
   </dialog>
@@ -146,15 +322,18 @@
       <div id="trip-items" class="price-list"></div>
       <div class="actions">
         <span class="spacer"></span>
-        <button value="cancel" formnovalidate>Cancel</button>
+        <button type="button" data-close>Cancel</button>
         <button value="save" class="primary">Save</button>
       </div>
     </form>
   </dialog>
 
   <datalist id="known-stores"></datalist>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 
+  <script src="/receipt.js"></script>
+  <script src="/scan.js"></script>
   <script src="/app.js"></script>
+  <script src="/import.js"></script>
 </body>
 </html>

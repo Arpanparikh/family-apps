@@ -2,11 +2,14 @@
 // Strategy: network first (so updates show up immediately), cached copy as fallback.
 // API calls are never cached — the list always comes live from the server.
 
-const CACHE = 'basket-v1';
+const CACHE = 'basket-v2';
 const SHELL = [
   '/',
   '/index.html',
   '/app.js',
+  '/import.js',
+  '/receipt.js',
+  '/scan.js',
   '/styles.css',
   '/manifest.webmanifest',
   '/icons/icon.svg',
