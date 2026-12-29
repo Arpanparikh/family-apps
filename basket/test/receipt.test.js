@@ -1,7 +1,10 @@
 // Run with: npm test
-const test = require('node:test');
-const assert = require('node:assert');
-const Receipt = require('../public/receipt.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+
+// a plain browser script, so run it the way a browser would
+const Receipt = new Function(readFileSync(new URL('../public/receipt.js', import.meta.url), 'utf8') + '\nreturn Receipt;')();
 
 const parse = (text, opts = {}) => Receipt.parse(text.split('\n'), { today: '2026-12-29', ...opts });
 const brief = (r) => r.items.map((i) => [i.name, i.qty, i.price]);

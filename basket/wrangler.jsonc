@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "basket",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // The app's files. Only /api/ requests reach the code in src/
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "basket",
+      // filled in by "npm run setup"
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

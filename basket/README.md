@@ -1,33 +1,50 @@
-# 🧺 Basket — family shopping list & purchase history
+# 🧺 Basket online — family shopping list & purchase history
 
-A small app (PWA) for the family: a shared **to-buy list** plus a **history of everything you've bought**,
-from any store, online or in person.
+This is the version of Basket that runs on **Cloudflare**, so no laptop has to stay on.
+The laptop version is a separate project (the `basket` folder) and isn't changed by this one.
 
-## Run it on Windows
+## Put it online
 
-1. Install **Node.js** (the "LTS" version) from https://nodejs.org. Click Next through the installer.
-2. Copy this `basket` folder anywhere on your laptop.
-3. Double-click **`start.bat`**. The app opens in your browser at http://localhost:3000
-   (if the page is blank the first time, refresh it).
-4. Keep the black window open while using the app. Close it (or press Ctrl+C) to stop.
+You need a computer with **Node.js** (22.19 or newer, the "LTS" version from https://nodejs.org). Only for
+setting up: it doesn't have to stay on.
 
-5. The first time, enter your name and the **family code** shown in the black window.
-   That computer is then remembered.
+1. Create a free account at https://dash.cloudflare.com/sign-up and confirm your email address.
+   Check that **Workers** and **D1** are on the free plan. Stay on the free plan: you don't need a paid one.
+2. Put this folder next to your `basket` folder, so your list and history are found.
+   Tidy up first: clear or finish anything you're in the middle of on the laptop version.
+3. **Windows:** double-click **`setup.bat`**. **Mac or Linux:** run `npm install`, then `npm run setup`.
+4. Your browser opens: sign in to Cloudflare and choose **Allow**.
+5. Press Enter when it asks to copy your list and history.
+6. If it asks for a **workers.dev subdomain**, choose a short name. It becomes part of your address.
+7. It ends by showing your **address** and **family code**. Open the address, enter your name and the code,
+   and send everyone else an invite link from **Settings → Invite someone**.
 
-No `npm install` needed: everything is included. (The libraries that read receipts, pdf.js and Tesseract,
-are in `public/vendor` with their licences.)
+If something goes wrong halfway, just run it again: it continues where it stopped and never overwrites
+a list that's already online.
 
-Alternative: open a terminal in the folder and run `node server.js`.
+**From then on, use only the online address.** The laptop version has its own separate list.
 
-## Try it from your phone (same Wi-Fi)
+### Install it on your phone
 
-When the server starts it prints an address like `http://192.168.1.23:3000`.
-Open that in your phone's browser and enter the family code once, or send yourself an invite link (below).
+- **iPhone:** open the address in Safari → Share → **Add to Home Screen**. The installed app may ask you to
+  join once more; use the family code.
+- **Android:** open it in Chrome → menu ⋮ → **Install app** (or **Add to Home screen**).
 
-- If Windows asks whether to allow Node.js on networks, choose **Allow** for *Private networks*.
-- Your Wi-Fi must be set as a *Private* network in Windows.
-- Over plain Wi-Fi (http) the app works fully on the phone but **can't be "installed" as an app yet**;
-  browsers only allow that over https. That comes with hosting.
+## Looking after it
+
+Run these in this folder (open a terminal there):
+
+| | |
+|---|---|
+| `npm run code` | Show the family code, if nobody is signed in any more |
+| `npm run backup` | Save a copy of all data in `backups` (keep it private) |
+| `npm run setup` | Publish again after the app was changed |
+| `npm run dev` | Try it on this computer with an empty practice list |
+| `npm test` | Check the receipt reader |
+
+**Free limits:** Basket asks "anything new?" about 900 times an hour on each phone that has it open on screen,
+and not when it's closed. The free plan has allowed about 100,000 requests a day. If you ever go over it,
+Basket stops until the next day; on the free plan it doesn't cost anything.
 
 ## Who can get in
 
@@ -36,16 +53,12 @@ Basket at least once every 30 days.
 
 - **Invite link**: **Settings → Invite someone**, and send the link. The other person
   opens it and enters their name. A link works for 30 minutes and can be used by several people
-- **Family code**: the backup way in. It's shown in the same place, and in the black window
+- **Family code**: the backup way in. It's shown in the same place
 - **Lost phone?** **Settings → Joined devices → Remove**. It's signed out straight away and
   the family code changes; everyone else stays signed in
-- **Forgot the code and no device is signed in?** Look at the black window on the computer running
-  Basket. The code is printed there every time it starts (close it and run `start.bat` again if needed)
-- **Start over**: close the black window, delete `data/auth.json` and start again. You get a new code and
-  every device has to join again. The list and history are not affected
-- A device is remembered per browser and per address. Using another browser, clearing cookies, or the
-  laptop getting a new Wi-Fi address (`192.168…`) means joining again. Reserving a fixed address for the
-  laptop in your router's settings avoids that last one
+- **Forgot the code and no device is signed in?** Run `npm run code` on the computer you used for setting up
+- 10 wrong codes block that internet connection from using the code for 15 minutes. Invite links still work
+- A device is remembered per browser. Another browser or clearing cookies means joining again
 
 ## What it does
 
@@ -106,14 +119,19 @@ other devices within a few seconds.
 
 ## Your data
 
-The list and history are stored in `data/db.json`, and the family code and joined devices in
-`data/auth.json` (both created on first use). Back them up by copying the `data` folder, and keep it private.
+Everything is in the `basket` database in your own Cloudflare account: the list, history, names of devices and
+the family code. Receipts are read on your phone, so pictures and PDFs are never uploaded.
 
-## Known limits of version 1
+## How it's built
 
-- **Not ready for the internet as is.** Over plain Wi-Fi (http) traffic isn't encrypted, which is fine
-  at home. Put it behind https before hosting it online.
-- Reading photos isn't perfect. Lay the receipt flat, in good light, and fill the picture with it.
+- `public/`: the app itself. The libraries that read receipts (pdf.js and Tesseract) are in `public/vendor`
+- `src/`: the server. `basket.js` has the rules, `store.js` saves, `auth.js` decides who gets in
+- `migrations/`: the layout of the database
+- `scripts/`: setup, backup and copying data from the laptop version
+
+## Known limits
+
+- You need an internet connection to make changes (the app opens offline but can't edit).
 - Everyone who has joined is equal: anyone can invite people or remove devices.
-- Needs a connection to the laptop to make changes (the app opens offline but can't edit).
+- Reading photos isn't perfect. Lay the receipt flat, in good light, and fill the picture with it.
 - An item's price is what you paid for that line (e.g. 3.99 for "12" eggs), not a unit price.

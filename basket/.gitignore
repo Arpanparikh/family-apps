@@ -1,2 +1,6 @@
-data/
 node_modules/
+.wrangler/
+backups/
+data/
+.dev.vars
+.env

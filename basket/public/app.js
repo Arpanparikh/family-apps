@@ -137,7 +137,8 @@ async function api(method, path, body) {
 async function refresh(force = false) {
   if (joining || (pending > 0 && !force)) return;
   try {
-    const data = await request('GET', 'state');
+    // send the version we have: if nothing changed, the answer is tiny
+    const data = await request('GET', force || state.version < 0 ? 'state' : 'state?v=' + state.version);
     if (joining || (pending > 0 && !force)) return;
     if (force || data.version !== state.version) applyState(data);
   } catch (err) {
@@ -652,7 +653,7 @@ function updateJoinForm() {
   $('#join-code').required = !invite;
   $('#join-intro').textContent = invite
     ? "You've been invited! Just enter your name."
-    : 'Open an invite link from someone in the family, or enter the family code. The code is also shown in the Basket window on the computer running it.';
+    : 'Open an invite link from someone in the family, or enter the family code.';
 }
 
 // The token sits after the # so it is never sent or logged as part of a web address
@@ -712,10 +713,8 @@ function renderFamily({ code, devices }) {
 }
 
 async function newInvite() {
-  const { token, minutes, homeUrl } = await request('POST', 'family/invite');
-  // "localhost" only works on this computer, so use its Wi-Fi address instead
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  $('#invite-link').value = `${local && homeUrl ? homeUrl : location.origin}/#invite=${token}`;
+  const { token, minutes } = await request('POST', 'family/invite');
+  $('#invite-link').value = `${location.origin}/#invite=${token}`;
   $('#invite-share').textContent = navigator.share ? 'Share' : 'Copy';
   $('#invite-hint').textContent = `Works for ${minutes} minutes, for as many people as you send it to.`;
 }
