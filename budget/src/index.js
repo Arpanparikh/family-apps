@@ -1,18 +1,19 @@
 // The server: answers /api/... requests. The app's own files are in public/
 
 import '../public/version.js';
+import { createAi } from './ai.js';
 import { createAuth } from './auth.js';
 import { OPS, createBudget, localDay } from './budget.js';
 import { HttpError } from './http.js';
 import { createNotices } from './notices.js';
 
-async function readBody(request) {
+async function readBody(request, max = 100000) {
   // other websites can't send JSON to us on your behalf
   if (!(request.headers.get('Content-Type') || '').startsWith('application/json')) throw new HttpError(415, 'Not understood.');
   const origin = request.headers.get('Origin');
   if (origin && origin !== new URL(request.url).origin) throw new HttpError(403, 'Not allowed.');
   const text = await request.text();
-  if (text.length > 100000) throw new HttpError(413, 'Too much at once.');
+  if (text.length > max) throw new HttpError(413, 'Too much at once.');
   try {
     const body = JSON.parse(text);
     if (body && typeof body === 'object') return body;
@@ -20,7 +21,8 @@ async function readBody(request) {
   throw new HttpError(400, 'Not understood.');
 }
 
-async function handle(request, db, headers, later) {
+async function handle(request, env, headers, later) {
+  const db = env.DB;
   const url = new URL(request.url), route = `${request.method} ${url.pathname}`;
   const auth = createAuth(db, request, headers);
 
@@ -40,6 +42,8 @@ async function handle(request, db, headers, later) {
     return since === null ? budget.state() : budget.news(/^\d{1,15}$/.test(since) ? Number(since) : null, day);
   }
   if (route === 'GET /api/transactions') return budget.older(Object.fromEntries(url.searchParams));
+  if (route === 'GET /api/ai') return { ready: createAi(env).ready };
+  if (route === 'POST /api/ai') return createAi(env).transactions(await readBody(request, 1700 * 1024));
   if (route === 'POST /api/logout') return auth.logout();
   if (route === 'GET /api/push') return notices.status(await auth.device());
   if (route === 'POST /api/push') return notices.turnOn(await auth.device(), await readBody(request), url.origin);
@@ -78,7 +82,7 @@ export default {
     // notifications are sent after the answer, and a problem with them never gets in the way
     const later = (work) => ctx.waitUntil(work.catch((error) => console.error(error)));
     try {
-      const result = await handle(request, env.DB, headers, later);
+      const result = await handle(request, env, headers, later);
       const plainResult = result && !Array.isArray(result) ? result : { ok: true };
       return new Response(JSON.stringify(plainResult), { headers });
     } catch (error) {

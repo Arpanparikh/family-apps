@@ -57,11 +57,11 @@ export const store = {
 
 function changed() { merged = null; listener(); }
 
-export async function api(path, body) {
+export async function api(path, body, wait = 20000) {
   let response, data;
   try {
     response = await fetch(`/api/${path}`, {
-      method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(20000),
+      method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(wait),
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     data = await response.json();

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const read = (app, file) => readFileSync(new URL(`../${app}/${file}`, import.meta.url), 'utf8');
 
-for (const file of ['public/lock.js', 'src/push.js', 'scripts/version.mjs', 'scripts/own-config.mjs', 'test/lock.test.js', 'test/version.test.js']) {
+for (const file of ['public/lock.js', 'public/ai-files.js', 'src/push.js', 'src/gemini.js', 'scripts/ai-key.mjs', 'test/gemini.test.js', 'scripts/version.mjs', 'scripts/own-config.mjs', 'test/lock.test.js', 'test/version.test.js']) {
   test(`${file} is the same in both apps`, () => {
     assert.ok(read('basket', file) === read('budget', file), `basket/${file} and budget/${file} are different. Copy the right one to the other app.`);
   });

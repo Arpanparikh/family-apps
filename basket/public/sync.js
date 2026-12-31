@@ -42,13 +42,13 @@ const Sync = (() => {
 
   // Plain request: returns the answer or throws. A 401 means this device hasn't joined
   // (or was removed), so the join screen takes over.
-  async function request(method, path, body) {
+  async function request(method, path, body, wait = 20000) {
     let res, data;
     try {
       res = await fetch('/api/' + path, {
         method,
         cache: 'no-store',
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(wait),
         headers: body ? { 'Content-Type': 'application/json' } : {},
         body: body ? JSON.stringify(body) : undefined,
       });

@@ -452,3 +452,11 @@ dialog label.use-row input { width: 22px; height: 22px; flex: none; accent-color
 .update { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--green-soft); border-radius: var(--radius); padding: 10px 10px 10px 14px; margin-bottom: 12px; }
 @media (min-width: 600px) { .no-price .rev-qty { grid-column: 3 / 5; } }
 @media (max-width: 359px) { .trip-actions { gap: 0 10px; } }
+
+/* ---------- AI help ---------- */
+.sugg-links { display: flex; gap: 8px; }
+#ai-dialog .set-group, #ai-dialog p, #ai-dialog .actions { margin-top: 14px; }
+#ai-dialog label.set-row { flex-direction: row; align-items: center; gap: 14px; font-size: 16px; color: var(--text); }
+#ai-dialog label.set-row .switch { width: 46px; }
+#many-write, #many-found { display: flex; flex-direction: column; gap: 10px; }
+#many-there:empty { display: none; }

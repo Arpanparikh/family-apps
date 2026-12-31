@@ -1,0 +1,82 @@
+// Asks Google's Gemini to turn text or pictures into data. The key stays on the server.
+// What comes back is only a suggestion: it's checked here and by a person before it's saved.
+
+// "latest" always means Google's newest one. The second is tried when the first is busy or used up.
+export const MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+const PER_DAY = 100;            // requests for this app, so one app or a mistake can't use up the free amount
+const TIMEOUT = 25000;          // for each model
+const MAX_FILES = 1600000;      // letters of base64, together
+const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+
+async function call(key, model, body) {
+  let response;
+  try {
+    response = await fetch(`https://generativelanguage.googleapis.com/v1/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT),
+    });
+  } catch { return { status: 504 }; }
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data, problem: `${data.error?.status || ''} ${data.error?.message || ''}` };
+}
+
+// Gives back what Gemini made of it, in the shape of `schema`. `fail(status, message)` makes an error the app can show.
+export async function askGemini({ key, system, text, files = [], schema, fail }) {
+  const config = { responseMimeType: 'application/json', responseJsonSchema: schema, maxOutputTokens: 16000 };
+  const body = (thinking) => ({
+    systemInstruction: { role: 'user', parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [...files.map(({ type, data }) => ({ inlineData: { mimeType: type, data } })), { text }] }],
+    generationConfig: { ...config, ...(thinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}) },
+  });
+  let last;
+  for (const model of MODELS) {
+    last = await call(key, model, body(true));
+    // not every model can be told how long to think
+    if (last.status === 400 && /thinking/i.test(last.problem)) last = await call(key, model, body(false));
+    if (last.status === 200) break;
+    console.error('Gemini', model, last.status, (last.problem || '').slice(0, 200));
+    if (![404, 429, 500, 502, 503, 504].includes(last.status)) break;
+  }
+  const { status, data, problem } = last;
+  if (status === 429) throw fail(429, 'The free amount of Gemini is used up for now. Try again later.');
+  if (status === 400 && /location/i.test(problem)) throw fail(502, "Google doesn't offer Gemini where your app is running right now.");
+  if ([400, 401, 403].includes(status)) throw fail(502, /key|permission|auth/i.test(problem) ? "Google doesn't accept the Gemini key. Run \"npm run ai\" again." : "Gemini couldn't do this.");
+  if (status !== 200) throw fail(502, "Gemini isn't answering. Try again in a moment.");
+  const answer = data.candidates?.[0], written = (answer?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+  if (answer?.finishReason === 'MAX_TOKENS') throw fail(422, 'That was too much at once. Try a smaller part.');
+  try { return JSON.parse(written); } catch { throw fail(422, "Gemini couldn't make anything of this."); }
+}
+
+export function createGemini({ db, key, fail }) {
+  return {
+    ready: Boolean(key),
+    async ask(question) {
+      if (!key) throw fail(503, 'AI isn\'t set up yet. Run "npm run ai" on the computer you publish from.');
+      const day = new Date().toISOString().slice(0, 10);
+      const { n } = await db.prepare(`INSERT INTO ai_use (id, day, n) VALUES (1, ?1, 1)
+        ON CONFLICT (id) DO UPDATE SET n = CASE WHEN day = ?1 THEN n + 1 ELSE 1 END, day = ?1 RETURNING n`).bind(day).first();
+      if (n > PER_DAY) throw fail(429, 'AI was used a lot today. It works again tomorrow.');
+      return askGemini({ key, fail, ...question });
+    },
+    // What a phone sends: [{ type, data }] with data in base64
+    readFiles(list) {
+      const files = Array.isArray(list) ? list.slice(0, 6) : [];
+      const ok = files.length && files.every((f) => TYPES.includes(f?.type) && typeof f.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(f.data));
+      if (!ok) throw fail(400, "This file can't be read.");
+      if (files.reduce((n, f) => n + f.data.length, 0) > MAX_FILES) throw fail(413, 'These pictures are too big together. Try fewer.');
+      return files.map(({ type, data }) => ({ type, data }));
+    },
+  };
+}
+
+// A shape for the answer: every field is there, and nothing else
+export const shape = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+export const listOf = (items) => ({ type: 'array', items });
+export const oneOf = (values) => ({ type: 'string', enum: values });
+export const TEXT = { type: 'string' };
+export const NUMBER = { type: 'number' };
+
+export const text = (v, max) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+export const amount = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e7 ? Math.round(v * 100) / 100 : null);
+// A date that exists and isn't after tomorrow (it can be tomorrow already where you are), or ''
+export const pastDate = (v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v)
+  && Date.parse(v) <= Date.now() + 86400000 && v > '2000' ? v : '');

@@ -1,6 +1,6 @@
 {
   "name": "basket-cloud",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Family shopping list and purchase history, hosted on Cloudflare",
   "license": "MIT",
   "private": true,
@@ -9,6 +9,7 @@
     "setup": "node scripts/setup.mjs",
     "code": "node scripts/setup.mjs --code",
     "backup": "node scripts/setup.mjs --backup",
+    "ai": "node scripts/setup.mjs --ai",
     "dev": "node scripts/setup.mjs --local",
     "test": "node --test"
   },

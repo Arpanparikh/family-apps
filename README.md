@@ -43,6 +43,7 @@ GitHub. Without it, setup and backup find your database again by its name.
 | `npm run setup` | Publish |
 | `npm run backup` | Save a copy of all data in `backups` |
 | `npm run code` | Show the code to join |
+| `npm run ai` | Turn on AI help with a free Gemini key |
 | `npm run dev` | Try it on this computer with practice data |
 
 **GitHub has the code, not your data.** The lists, purchases and transactions are only in your Cloudflare account, and
@@ -54,7 +55,7 @@ Anyone can read this code, but not your data. To open an app, someone needs its 
 budget code (Budget) or an invite link. The codes are made by setup and kept in your own database, never in these files. Everyone
 who puts the apps online gets their own database and code.
 
-Never put these on GitHub, also not in an issue or a screenshot: your `workers.dev` address, your codes, invite links, and
+Never put these on GitHub, also not in an issue or a screenshot: your `workers.dev` address, your codes, invite links, your Gemini key, and
 anything from `backups`.
 
 ## Change something
