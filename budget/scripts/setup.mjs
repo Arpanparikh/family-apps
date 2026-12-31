@@ -12,13 +12,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { newCode, prettyCode } from '../src/auth.js';
+import { OWN, knownId, writeOwn } from './own-config.mjs';
 import { stamp } from './version.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG = path.join(ROOT, 'wrangler.jsonc');
 const WRANGLER = path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-const NO_ID = '00000000-0000-0000-0000-000000000000';
 const DB = 'budget-app';
+let config = []; // which settings file to use; the practice version uses the normal one
 const args = process.argv.slice(2);
 const local = args.includes('--local');
 const where = local ? '--local' : '--remote';
@@ -30,7 +30,7 @@ function stop(text) { say(`\nStopped: ${text}\n`); process.exit(1); }
 
 // Run Cloudflare's tool. `show` lets it talk to you directly (questions, progress).
 function wrangler(params, { show = false, env = {}, allowFail = false } = {}) {
-  const r = spawnSync(process.execPath, [WRANGLER, ...params], {
+  const r = spawnSync(process.execPath, [WRANGLER, ...params, ...config], {
     cwd: ROOT, encoding: 'utf8', stdio: show ? 'inherit' : ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', ...env },
   });
   if (r.status !== 0 && !allowFail) stop(`"wrangler ${params.slice(0, 3).join(' ')}" didn't work.\n${show ? '' : (r.stderr || '') + (r.stdout || '')}`);
@@ -54,19 +54,24 @@ function signIn() {
   say('Signed in.');
 }
 
-function createDatabase() {
-  const config = readFileSync(CONFIG, 'utf8');
-  if (!config.includes(NO_ID)) return;
-  step('Creating the database');
-  const find = () => json(wrangler(['d1', 'list', '--json'])).find((d) => d.name === DB);
-  let db = find();
-  if (!db) {
-    wrangler(['d1', 'create', DB]);
-    db = find();
+// Find your database in Cloudflare by its name. `create` makes it if it isn't there yet.
+function connect({ create = false } = {}) {
+  let id = knownId(ROOT);
+  if (!id) {
+    if (!create) signIn();
+    step('Looking for your database');
+    const find = () => json(wrangler(['d1', 'list', '--json'])).find((d) => d.name === DB)?.uuid;
+    id = find();
+    if (!id && !create) stop('It isn\'t online yet. Run "npm run setup" first.');
+    if (!id) {
+      wrangler(['d1', 'create', DB]);
+      id = find();
+    }
+    if (!id) stop('The database could not be created.');
+    say('Database ready.');
   }
-  if (!db?.uuid) stop('The database could not be created.');
-  writeFileSync(CONFIG, config.replace(NO_ID, db.uuid));
-  say('Database ready.');
+  writeOwn(ROOT, id);
+  config = ['--config', OWN];
 }
 
 function prepareDatabase() {
@@ -99,8 +104,10 @@ function budgetCode() {
 if (!existsSync(WRANGLER)) stop('Run "npm install" first.');
 
 if (args.includes('--code')) {
+  if (!local) connect();
   say(`\nBudget code: ${budgetCode()}\n`);
 } else if (args.includes('--backup')) {
+  if (!local) connect();
   mkdirSync(path.join(ROOT, 'backups'), { recursive: true });
   const file = path.join('backups', `budget-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.sql`);
   wrangler(['d1', 'export', DB, where, '--output', file]);
@@ -111,7 +118,7 @@ if (args.includes('--code')) {
   if (!args.includes('--no-start')) wrangler(['dev', '--port', port], { show: true });
 } else {
   signIn();
-  createDatabase();
+  connect({ create: true });
   prepareDatabase();
   const address = publish();
   say('\n----------------------------------------');

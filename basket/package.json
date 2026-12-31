@@ -2,6 +2,7 @@
   "name": "basket-cloud",
   "version": "1.7.0",
   "description": "Family shopping list and purchase history, hosted on Cloudflare",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

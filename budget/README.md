@@ -66,8 +66,6 @@ Run these in this folder:
 | `npm run dev` | Try it on this computer with a practice budget |
 | `npm test` | Check the calculations, signing in, saving, working offline and notifications |
 
-Keep this folder: it knows which database is yours.
-
 **Free limits:** Cloudflare's free plan counts requests and the database rows that are read, for all apps in your account
 together. Each device keeps a copy and only asks for what changed. A new device starts with this month and last month,
 plus the totals of every month; older transactions are loaded when you look at them. While the app is on screen it asks

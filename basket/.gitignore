@@ -4,3 +4,4 @@ backups/
 data/
 .dev.vars
 .env
+wrangler.own.jsonc

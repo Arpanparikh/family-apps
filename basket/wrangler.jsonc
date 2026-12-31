@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "basket",
-      // filled in by "npm run setup"
+      // leave this as it is: setup keeps your own ID in wrangler.own.jsonc, which isn't in git
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ]
