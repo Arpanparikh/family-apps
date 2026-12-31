@@ -36,6 +36,7 @@ Run these in this folder (open a terminal there):
 
 | | |
 |---|---|
+| `npm run ai` | Turn on AI help (see below) |
 | `npm run code` | Show the family code, if nobody is signed in any more |
 | `npm run backup` | Save a copy of all data in `backups` (keep it private) |
 | `npm run setup` | Publish again after the app was changed. Phones that have Basket open then show **There's a new version** |
@@ -121,7 +122,7 @@ Basket at least once every 30 days.
   *Separate new purchase* there if it really was another trip
 - If the receipt calls something by another name (`GV WHL MLK`), rename it or say which item it is once;
   Basket remembers for next time
-- Receipts are read on your own device, in English, and aren't kept: only the purchase is saved
+- Receipts are read on your own device, in English, unless you turn on **AI help**. They aren't kept: only the purchase is saved
 
 **Undo**
 - After removing an item, clearing bought items, or saving, editing or deleting a purchase, tap **Undo** in the
@@ -148,6 +149,26 @@ Basket at least once every 30 days.
 **Sharing**: everyone who opens the same server address sees the same list; changes appear on
 other devices within a few seconds.
 
+## AI help
+
+Optional, and off until someone turns it on. It uses **Gemini**, from Google, with your own free key.
+
+1. Get a key at https://aistudio.google.com: sign in and choose **Get API key**. Don't turn on billing for that Google project
+   if you want it to stay free.
+2. Run `npm run ai` in this folder and paste the key. It's tried first, and then kept in your Cloudflare account. It isn't saved on this computer
+   or in git. One key can be used for both apps.
+3. In the app, open **Settings → AI help** and choose what you want, on each device.
+
+**Add several** understands a sentence, something you say with the microphone of your keyboard, or a whole recipe. **Read receipts
+with AI** is usually better with photos than reading on the device. If Gemini doesn't answer, the receipt is read on the device as before.
+
+- **You always check the result** before it's saved. AI can misread things.
+- **Privacy:** what you write or photograph is sent to Google. On the free plan, Google may use it to improve its products, and people
+  may read it. Check Google's current terms. Your lists, history, balances and names aren't sent.
+- **Limits:** at most 100 requests a day for this app. Google has its own free limits, which can change. When they're used up, everything
+  else keeps working.
+- Take the key away again with `npm run ai -- --off`. To try it with `npm run dev`, use `npm run ai -- --local`.
+
 ## App lock
 
 **Settings → App lock** asks for a PIN, fingerprint or face when the app is opened. Every device has its own. Your
@@ -162,7 +183,7 @@ fingerprint or face never leaves the phone: the app only hears whether it was ri
 ## Your data
 
 Everything is in the `basket` database in your own Cloudflare account: the list, history, names of devices and
-the family code. Receipts are read on your phone, so pictures and PDFs are never uploaded.
+the family code. Receipts are read on your phone, so pictures and PDFs are never uploaded, unless you turn on AI help for receipts.
 
 Notifications are sent from your own Cloudflare account through the notification service of Google, Apple, Mozilla or
 Microsoft. The contents are encrypted, so those services can't read them.
@@ -174,7 +195,7 @@ A removed device deletes its copy the next time Basket is opened there with a co
 
 - `public/`: the app itself. `rules.js` has the rules for every change, used by the app and the server.
   `sync.js` keeps the copy on the device and sends changes. The libraries that read receipts (pdf.js and Tesseract) are in `public/vendor`
-- `src/`: the server. `store.js` saves, `auth.js` decides who gets in,
+- `src/`: the server. `store.js` saves, `auth.js` decides who gets in, `ai.js` and `gemini.js` are for AI help,
   `notices.js` decides what to notify about (it looks every minute) and `push.js` sends it
 - `migrations/`: the layout of the database
 - `scripts/`: setup, backup and copying data from the laptop version

@@ -38,6 +38,7 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19 4 20zM14.5 6l3.5 3.5"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10M10 20a2.2 2.2 0 0 0 4 0"/></symbol>
     <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2.5l2.2 11h10l2-8H6.3"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
     <symbol id="i-saved" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
@@ -153,6 +154,7 @@
         <label class="set-row"><svg class="i" aria-hidden="true"><use href="#i-money"/></svg><span>Currency<span class="meta">Same for the whole family</span></span>
           <select id="currency"></select></label>
         <button id="push-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span>Notifications<span class="meta">Choose what this device tells you</span></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+        <button id="ai-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>AI help<span class="meta" id="ai-state"></span></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
         <button id="lock-btn" class="set-row" type="button"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>App lock<span class="meta" id="lock-state"></span></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
       </div>
 
@@ -228,6 +230,37 @@
       <button id="push-off" class="link danger" type="button">Turn off on this device</button>
     </div>
     <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="ai-dialog">
+    <h2>AI help</h2>
+    <p class="muted" id="ai-text"></p>
+    <div id="ai-options" class="set-group">
+      <label class="set-row"><span>Understand what I write<span class="meta">Add several items at once, or a whole recipe</span></span><input id="ai-on-text" type="checkbox" class="switch" role="switch"></label>
+      <label class="set-row"><span>Read receipts with AI<span class="meta">Usually better with photos than reading on this device</span></span><input id="ai-on-photos" type="checkbox" class="switch" role="switch"></label>
+    </div>
+    <p class="muted small" id="ai-privacy">What you write or photograph is sent to Google. On their free plan they may use it to improve their products, and people may read it. Your list, history and names aren't sent.</p>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="many-dialog">
+    <form id="many-form">
+      <h2>Add several</h2>
+      <div id="many-write">
+        <label>Write, say or paste it
+          <textarea id="many-input" rows="6" maxlength="4000" placeholder="2 litres of milk, bananas and stuff for tacos&#10;&#10;Or paste a recipe"></textarea></label>
+        <p class="error-text" id="many-error" role="alert"></p>
+      </div>
+      <div id="many-found">
+        <p class="muted small" id="many-there"></p>
+        <div id="many-items" class="rev-items no-price"></div>
+      </div>
+      <div class="actions sticky">
+        <span class="spacer"></span>
+        <button type="button" data-close>Cancel</button>
+        <button class="primary" id="many-go"></button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="lock-dialog">
@@ -370,7 +403,7 @@
       <button type="button" class="set-row" id="add-file"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg><span>Import a PDF or photo<span class="meta">Order emails, invoices, saved pictures</span></span></button>
       <button type="button" class="set-row" id="add-type"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg><span>Type it in</span></button>
     </div>
-    <p class="muted small">Receipts are read on this device and never sent to another company.</p>
+    <p class="muted small" id="add-privacy"></p>
     <div class="actions"><span class="spacer"></span><button type="button" data-close>Cancel</button></div>
     <input type="file" id="scan-file" accept="image/*" capture="environment" hidden>
     <input type="file" id="import-file" accept="application/pdf,.pdf,image/*" multiple hidden>
@@ -441,11 +474,12 @@
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 
   <script src="/version.js"></script>
-  <script type="module">import * as Rules from '/rules.js'; import * as Lock from '/lock.js'; Object.assign(window, { Rules, Lock });</script>
+  <script type="module">import * as Rules from '/rules.js'; import * as Lock from '/lock.js'; import * as AiFiles from '/ai-files.js'; Object.assign(window, { Rules, Lock, AiFiles });</script>
   <script src="/receipt.js"></script>
   <script src="/scan.js"></script>
   <script src="/sync.js"></script>
   <script src="/push.js"></script>
+  <script src="/ai.js"></script>
   <script src="/lists.js"></script>
   <script src="/app.js"></script>
   <script src="/import.js"></script>

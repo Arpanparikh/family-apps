@@ -4,6 +4,7 @@ import {
   ACCOUNT_TYPES, CURRENCIES, EVERY, INCOME, NOTICES, addDays, addMonths, dateIn, daysIn, isDate, isDebt, isSum, limitFor, money, monthOf, monthSummary, nextDate,
   netWorth, netWorthSeries, parseAmount, goalProgress, plain, rateFor, runningTotal, suggestNotes, suggestions, toCsv, today, totals, upcoming, usedMonths, yearSummary,
 } from './calc.js';
+import { prepareFiles } from './ai-files.js';
 import { card, incomeChart, limitBars, monthName, monthShort, paceChart, rankedBars, splitBar, worthChart } from './charts.js';
 import { TOPICS } from './help.js';
 import { CATEGORY_ICONS } from './icons.js';
@@ -197,6 +198,101 @@ function splitBox(amount, categories, parts) {
   };
 }
 
+// ---------- AI help: transactions from your own words, or from a picture of a receipt
+
+const AI = 'budget.ai';
+const aiOn = (kind) => { try { return Boolean(JSON.parse(localStorage.getItem(AI))?.[kind]); } catch { return false; } };
+const setAi = (kind, value) => { let now = {}; try { now = JSON.parse(localStorage.getItem(AI)) || {}; } catch { /* starts empty */ } localStorage.setItem(AI, JSON.stringify({ ...now, [kind]: value })); };
+const readWithAi = (question) => api('ai', { ...question, today: today() }, 60000).then((r) => r.transactions);
+
+function wordsSheet() {
+  const input = h('textarea', { rows: 4, maxlength: 2000, placeholder: '45.20 at Costco yesterday, 4.50 coffee' });
+  const box = h('div.field', h('label', { for: 'ai-words' }, 'What did you spend or receive?'), input, h('p.hint', 'Several at once is fine. With the microphone on your keyboard you can also say it. You can check everything before it’s saved.'));
+  input.id = 'ai-words';
+  sheet({
+    title: 'In your own words', body: box, saveLabel: 'Continue',
+    save: async () => {
+      if (!input.value.trim()) throw new Error('Write what you paid first.');
+      const found = await readWithAi({ text: input.value });
+      if (!found.length) throw new Error('No amounts found. Try writing it like “45.20 at Costco”.');
+      setTimeout(() => foundSheet(found));
+    },
+  });
+  input.focus();
+}
+
+function photoSheet() {
+  const input = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true });
+  const { dialog } = sheet({
+    title: 'Read a receipt', saveLabel: 'Take or choose a photo',
+    body: [h('p', 'The total, the shop and the date are read from it. Choose several photos for one long receipt.'), h('p.hint', 'The picture is sent to Google’s Gemini and isn’t kept in Budget.'), input],
+    save: () => { input.click(); return false; },
+  });
+  input.addEventListener('change', async () => {
+    const files = [...input.files];
+    input.value = '';
+    if (!files.length) return;
+    const button = dialog.querySelector('footer button'), error = dialog.querySelector('.error');
+    error.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Reading…';
+    try {
+      const found = await readWithAi({ files: await prepareFiles(files) });
+      if (!dialog.open) return;
+      if (!found.length) throw new Error('No total found. Lay the receipt flat, in good light, and try again.');
+      dialog.close();
+      foundSheet(found);
+    } catch (e) { error.textContent = e.message; }
+    button.disabled = false;
+    button.textContent = 'Take or choose a photo';
+  });
+}
+
+// Check what was found, then save it like anything you add yourself
+function foundSheet(found) {
+  const categories = store.state.categories.filter((c) => !c.archived), list = h('div.found');
+  let rows = [];
+  const title = () => { const b = dialog.querySelector('footer button'); b.textContent = `Save ${rows.length} ${rows.length === 1 ? 'transaction' : 'transactions'}`; b.disabled = !rows.length; };
+  const { dialog } = sheet({
+    title: 'Is this right?', body: list,
+    save: () => {
+      const txs = rows.map((r) => {
+        const cents = r.amount.get('Amount'), income = r.what.value === 'income';
+        if (!cents) { r.amount.input.focus(); throw new Error('Enter an amount.'); }
+        if (income && cents < 0) throw new Error('Income must be more than zero.');
+        if (!r.what.value) { r.what.focus(); throw new Error('Choose a category.'); }
+        return { id: newId(), kind: income ? 'income' : 'expense', amount: cents, category_id: income ? null : r.what.value, goal_id: null, note: r.note.value.trim(), calc: '', date: dateOf(r.date) };
+      });
+      txs.forEach((tx) => saveTransaction(tx));
+      setTimeout(() => (txs.length === 1 ? afterSaving(txs[0]) : toast(`${txs.length} transactions saved`)));
+    },
+  });
+  rows = found.map((t) => {
+    const r = {
+      note: h('input', { type: 'text', maxlength: 200, value: t.note, autocomplete: 'off', 'aria-label': 'Note', placeholder: 'Note' }),
+      amount: amountInput(plain(t.amount), { label: 'Amount', plus: false }),
+      what: select([['', 'Category'], ...categories.map((c) => [c.id, c.name]), ['income', 'Income']], t.kind === 'income' ? 'income' : t.category_id || '', { 'aria-label': 'Category' }),
+      date: h('input', { type: 'date', value: t.date, 'aria-label': 'Date' }),
+    };
+    r.el = h('div.found-row', r.note, r.amount.el, r.what, r.date, h('button.round', { type: 'button', 'aria-label': `Remove ${t.note || 'this one'}`, onclick: () => { rows = rows.filter((x) => x !== r); r.el.remove(); title(); } }, icon('close')));
+    list.append(r.el);
+    return r;
+  });
+  title();
+}
+
+async function aiSheet() {
+  const { ready } = await api('ai');
+  const option = (kind, label, hint) => h('label.switch', h('span', h('b', label), h('small', hint)), h('input', { type: 'checkbox', role: 'switch', checked: aiOn(kind), onchange: (e) => setAi(kind, e.target.checked) }));
+  sheet({
+    title: 'AI help', cancelLabel: 'Done',
+    body: ready ? [h('p', 'Uses Gemini, from Google. You always see the result before it’s saved. You find it at the top when you add a transaction.'),
+      h('div.switches', option('text', 'Understand what I write', '“45 at Costco yesterday, 4.50 coffee”'), option('photos', 'Read receipts', 'The total, shop and date from a photo or PDF')),
+      h('p.hint', 'What you write or photograph is sent to Google, with the names of your categories. On their free plan they may use it to improve their products, and people may read it. Your transactions, balances and names aren’t sent. For this device only.')]
+      : h('p', 'AI isn’t set up yet. On the computer you publish from, run “npm run ai” in Budget’s folder. It’s free.'),
+  });
+}
+
 // `usual`: what's already filled in for a new one
 function transactionSheet(old, usual = {}) {
   const parts = old?.split_id ? store.state.transactions.filter((t) => t.split_id === old.split_id) : null;
@@ -211,7 +307,8 @@ function transactionSheet(old, usual = {}) {
   const date = h('input', { type: 'date', value: old?.date || (view.month === thisMonth() ? today() : `${view.month}-01`), required: true });
   const { dialog } = sheet({
     title: usual.title || (old ? (parts ? 'Change split receipt' : 'Change transaction') : 'Add transaction'),
-    body: [form.top, field('Date', date), !old && repeat.el],
+    body: [!old && !usual.title && (aiOn('text') || aiOn('photos')) && h('div.buttons.ai-buttons', aiOn('text') && button('small', [icon('spark'), 'In your own words'], () => { dialog.close(); wordsSheet(); }), aiOn('photos') && button('small', [icon('camera'), 'Read a receipt'], () => { dialog.close(); photoSheet(); })),
+      form.top, field('Date', date), !old && repeat.el],
     save() {
       const got = form.get(), day = dateOf(date);
       if (got.parts || parts) {
@@ -751,13 +848,14 @@ function settingsSheet() {
         h('p.hint', other ? 'Using another phone or computer? Send yourself a link.' : 'Send a link to the second person, or to another device of your own.'),
         h('div.buttons', button(other ? 'small' : 'primary', [icon('share'), 'Share invite link'], act(inviteSheet)), button('small', [icon('key'), 'Show budget code'], act(codeSheet)))),
       h('section', h('h3', 'Notifications'), h('p.hint', 'Warnings, bills and reminders on this device.'), button('small', [icon('bell'), 'Notification settings'], act(noticeSheet))),
+      h('section', h('h3', 'AI help'), h('p.hint', 'Add transactions in your own words or from a photo, with Google’s Gemini.'), button('small', [icon('spark'), 'AI settings'], act(aiSheet))),
       h('section', h('h3', 'App lock'), h('p.hint', lock.status().on ? 'On. This device asks for your PIN when Budget is opened.' : 'Ask for a PIN, fingerprint or face when Budget is opened on this device.'), button('small', [icon('key'), lock.status().on ? 'Change app lock' : 'Set a PIN'], act(async () => (lock.status().on ? lockSheet(fill) : pinSheet(fill))))),
       h('section', h('h3', 'Repeats'), state.repeats.length ? h('ul.rows', state.repeats.map((r) => h('li', h('button.row', { type: 'button', onclick: () => repeatSheet(r, fill) },
         transactionTile(r), h('span.row-main', h('b', titleOf(r)), h('small', [r.every && r.every !== 'month' ? `${EVERY[r.every]}, next ${dayName(nextDate(r), dayYear)}` : `Every month on day ${r.day}`, r.note].filter(Boolean).join(' · '))), h('b.num', money(r.amount))))))
         : h('p.hint', 'None yet. Tick “Repeat” when you add rent or your salary, and it’s added for you from then on.')),
       h('section', h('h3', 'Your data'), h('p.hint', 'All transactions as a file for Excel or Google Sheets.'), button('small', [icon('download'), 'Download transactions'], download)),
       h('section', h('h3', 'This device'), h('div.buttons', button('small', [icon('logout'), 'Sign out'], () => confirmSheet('Sign out?',
-        store.waiting.length ? `${store.waiting.length} transactions are not saved online yet. They are lost if you sign out now.` : 'You need an invite link or the budget code to get back in.', 'Sign out', async () => { invite = ''; await signOut(); lock.clear(); document.querySelectorAll('dialog').forEach((d) => d.close()); })))),
+        store.waiting.length ? `${store.waiting.length} transactions are not saved online yet. They are lost if you sign out now.` : 'You need an invite link or the budget code to get back in.', 'Sign out', async () => { invite = ''; await signOut(); lock.clear(); localStorage.removeItem(AI); document.querySelectorAll('dialog').forEach((d) => d.close()); })))),
     );
   };
   fill();
@@ -1114,7 +1212,7 @@ async function update(e) {
   location.reload();
 }
 
-lock.start({ key: 'budget.lock', name: 'Budget', forgot: signOut });
+lock.start({ key: 'budget.lock', name: 'Budget', forgot: async () => { await signOut(); localStorage.removeItem(AI); } });
 store.onChange(render);
 addEventListener('popstate', route);
 addEventListener('hashchange', route);

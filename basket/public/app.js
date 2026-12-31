@@ -382,7 +382,7 @@ function renderSuggestions() {
     .sort((a, b) => b.count - a.count || b.lastDate.localeCompare(a.lastDate))
     .slice(0, 12);
   const el = $('#suggestions');
-  const title = `<div class="sugg-title"><span>${picks.length ? 'Buy again' : ''}</span><button type="button" class="link" data-lists>${icon('saved')}Saved lists</button></div>`;
+  const title = `<div class="sugg-title"><span>${picks.length ? 'Buy again' : ''}</span><span class="sugg-links">${Ai.on('text') ? `<button type="button" class="link" data-many>${icon('spark')}Add several</button>` : ''}<button type="button" class="link" data-lists>${icon('saved')}Saved lists</button></span></div>`;
   if (!picks.length) { el.innerHTML = title; return; }
   el.innerHTML = title + `<div class="chips">` +
     picks.map((k) => `<button type="button" class="chip" data-name="${esc(k.name)}" title="Bought ${k.count}× · last ${esc(fmtDate(k.lastDate))}">+ ${esc(k.name)}</button>`).join('') +
@@ -396,8 +396,11 @@ function renderTyping() {
   const on = new Set(visibleItems().filter((i) => !i.checked).map((i) => i.name.toLowerCase()));
   const lists = Rules.suggest(Lists.all().map((l) => ({ ...l, list: true })), typed, 1);
   typing = { hits: [...lists, ...Rules.suggest([...knowledge.values()], typed, 5 - lists.length)], at: -1 };
+  // more than one thing, or a whole sentence
+  if (Ai.on('text') && online && (/[,;\n]/.test(typed.trim()) || typed.trim().split(/\s+/).length > 3)) typing.hits.unshift({ many: true, name: 'Add these one by one' });
   $('#add-name').setAttribute('aria-expanded', String(typing.hits.length > 0));
   el.innerHTML = typing.hits.map((k, i) => {
+    if (k.many) return `<li role="option" id="typing-${i}" data-hit="${i}" aria-selected="false"><span class="type-icon">${icon('spark')}</span><span class="text"><span class="name">${esc(k.name)}</span><span class="meta">With AI</span></span>${icon('next')}</li>`;
     const there = !k.list && on.has(k.name.toLowerCase());
     const meta = k.list ? `Saved list · ${k.items.length} item${k.items.length === 1 ? '' : 's'}` : there ? 'Already on the list' : [daysAgo(k.lastDate), lastPriceText(k, storeFilter)].filter(Boolean).join(' · ');
     return `<li role="option" id="typing-${i}" data-hit="${i}" aria-selected="false" class="${there ? 'there' : ''}"><span class="type-icon">${k.list ? icon('saved') : catIcon(k.category)}</span>
@@ -758,6 +761,7 @@ function showJoin() {
   document.querySelectorAll('dialog[open]').forEach((d) => { d.returnValue = ''; d.close(); });
   Sync.forget();
   Lock.clear();
+  Ai.forget();
   applyState(structuredClone(NOTHING));
   document.body.classList.add('locked');
   switchTab('list');
@@ -1054,6 +1058,7 @@ function init() {
   };
   const pick = async (hit) => {
     if (!hit) return;
+    if (hit.many) { const text = $('#add-name').value; clearAdd(); $('#add-name').blur(); Ai.openMany(text); return; }
     if (hit.list) { clearAdd(); $('#add-name').blur(); Lists.use(hit.id); return; }
     // keeps the quantity and stores you filled in already
     if (await addItem(hit.name, $('#add-qty').value.trim(), hit.category, addStores.get())) clearAdd();
@@ -1133,6 +1138,7 @@ function init() {
   wireTripEdit();
   wireLow();
   Lists.wire();
+  Ai.wire();
   wireLock();
 
   // history

@@ -85,7 +85,7 @@ const Import = (() => {
     const rows = parsed.items.map((i) => {
       const name = learned(i.raw) || i.name;
       const k = knowledge.get(name.toLowerCase());
-      const own = { name: k?.name || name, qty: i.qty, category: cat(k?.category || Receipt.guessCategory(name) || i.category) };
+      const own = { name: k?.name || name, qty: i.qty, category: cat(k?.category || (!parsed.ai && Receipt.guessCategory(name)) || i.category) };
       return { ...own, own, price: i.price, raw: i.raw, key: null, auto: true };
     });
     r = { ...parsed, rows, apps: [], loose: new Map() };
@@ -268,10 +268,13 @@ const Import = (() => {
     const bar = $('#reading-bar');
     bar.removeAttribute('value');
     openDialog('#reading-dialog');
+    // Gemini if that's on, otherwise on this device
+    const smart = await Ai.receipt(files, dayFirst());
+    if (!$('#reading-dialog').open) return; // cancelled
     const understand = (lines) => Receipt.parse(lines, { knownStores: storeNames(), today: today(), dayFirst: dayFirst() });
     let parsed;
     try {
-      parsed = understand(await Scan.read(files, understand, (p) => { bar.value = p; }));
+      parsed = smart || understand(await Scan.read(files, understand, (p) => { bar.value = p; }));
     } catch (err) {
       if (!err.cancelled) { console.error(err); toast(err.message || "Couldn't read this file", true); }
       return;

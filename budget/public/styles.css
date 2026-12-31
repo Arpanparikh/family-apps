@@ -196,7 +196,7 @@ input.search { padding-left: 44px !important; }
 .without details { margin-top: 0; }
 
 /* Forms */
-input[type=text], input[type=password], input[type=date], input[type=search], input[type=number], select {
+input[type=text], input[type=password], input[type=date], input[type=search], input[type=number], textarea, select {
   width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ink-2) 55%, var(--card)); border-radius: 12px; background: var(--card); appearance: none; -webkit-appearance: none; font-size: 16px;
 }
 select { background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%); background-size: 6px 6px; background-position: right 18px center, right 12px center; background-repeat: no-repeat; }
@@ -407,3 +407,14 @@ tfoot td, tfoot th { font-weight: 700; border-top: 2px solid var(--line); text-a
 .update { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--brand-soft); border-radius: 14px; padding: 10px 10px 10px 14px; margin: 0 0 12px; }
 #app-lock form { padding: 0; }
 .field + .hint { margin-top: 14px; }
+
+/* ---------- AI help ---------- */
+textarea { font: inherit; color: inherit; resize: vertical; min-height: 110px; padding-block: 12px; line-height: 1.4; }
+.ai-buttons { margin: 0 0 14px; }
+.found { display: grid; gap: 12px; }
+.found-row { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.found-row > :first-child { grid-column: 1 / 3; }
+.found-row .round { grid-area: 1 / 3; }
+.found-row .amount { grid-column: 1; margin: 0; }
+.found-row select { grid-column: 2 / 4; }
+.found-row input[type=date] { grid-column: 1 / 4; }

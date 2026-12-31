@@ -4,17 +4,19 @@
 import '../public/version.js';
 import app from '../package.json' with { type: 'json' };
 import { HttpError, str } from '../public/rules.js';
+import { createAi } from './ai.js';
 import { createAuth } from './auth.js';
 import { createNotices } from './notices.js';
 import { applyChanges, readAll, readRecent, readSince, readTrips } from './store.js';
 
 const MAX_BODY = 1024 * 1024;
+const MAX_FILES = 1700 * 1024; // receipts for Gemini
 const MAX_CHANGES = 200;
 
-async function readBody(request) {
-  if (Number(request.headers.get('Content-Length')) > MAX_BODY) throw new HttpError(413, 'Request too large');
+async function readBody(request, max = MAX_BODY) {
+  if (Number(request.headers.get('Content-Length')) > max) throw new HttpError(413, 'Request too large');
   const text = await request.text();
-  if (text.length > MAX_BODY) throw new HttpError(413, 'Request too large');
+  if (text.length > max) throw new HttpError(413, 'Request too large');
   if (!text) return {};
   let body;
   try { body = JSON.parse(text); } catch { throw new HttpError(400, 'Invalid JSON'); }
@@ -70,6 +72,12 @@ async function handleApi(request, env, url, headers, later) {
     }
     case 'POST going':
       return [200, await notices.going(device, str((await readBody(request)).store, 80))];
+    case 'GET ai':
+      return [200, { ready: createAi(env).ready }];
+    case 'POST ai items':
+      return [200, await createAi(env).items(await readBody(request))];
+    case 'POST ai receipt':
+      return [200, await createAi(env).receipt(await readBody(request, MAX_FILES))];
     case 'GET push':
       return [200, await notices.status(device)];
     case 'POST push':

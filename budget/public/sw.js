@@ -3,7 +3,7 @@
 // the page takes all its files from the cache, so old and new ones don't mix.
 importScripts('/version.js');
 const CACHE = `budget-${VERSION}`; // every published version has its own
-const SHELL = ['/', '/styles.css', '/app.js', '/calc.js', '/charts.js', '/help.js', '/push.js', '/icons.js', '/fonts/hanken-grotesk.woff2', '/store.js', '/ui.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/lock.js', '/version.js'];
+const SHELL = ['/', '/styles.css', '/app.js', '/ai-files.js', '/calc.js', '/charts.js', '/help.js', '/push.js', '/icons.js', '/fonts/hanken-grotesk.woff2', '/store.js', '/ui.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/lock.js', '/version.js'];
 
 const PATIENCE = 3000;
 const fromCache = new Set(); // pages that were opened from the cache

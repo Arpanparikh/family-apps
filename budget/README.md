@@ -60,6 +60,7 @@ Run these in this folder:
 
 | | |
 |---|---|
+| `npm run ai` | Turn on AI help (see below) |
 | `npm run code` | Show the budget code, if no device is signed in any more |
 | `npm run backup` | Save a copy of all data in `backups` (keep it private) |
 | `npm run setup` | Publish again after the app was changed. Phones that have it open then show **There’s a new version** |
@@ -70,6 +71,26 @@ Run these in this folder:
 together. Each device keeps a copy and only asks for what changed. A new device starts with this month and last month,
 plus the totals of every month; older transactions are loaded when you look at them. While the app is on screen it asks
 "anything new?" every 20 seconds, every minute when nobody touched it for 2 minutes, and every 5 minutes after 10 minutes.
+
+## AI help
+
+Optional, and off until someone turns it on. It uses **Gemini**, from Google, with your own free key.
+
+1. Get a key at https://aistudio.google.com: sign in and choose **Get API key**. Don't turn on billing for that Google project
+   if you want it to stay free.
+2. Run `npm run ai` in this folder and paste the key. It's tried first, and then kept in your Cloudflare account. It isn't saved on this computer
+   or in git. One key can be used for both apps.
+3. In the app, open **Settings → AI help** and choose what you want, on each device.
+
+At the top when you add a transaction, **In your own words** understands "45.20 at Costco yesterday, 4.50 coffee". **Read a receipt** takes
+the total, shop and date from a photo or PDF.
+
+- **You always check the result** before it's saved. AI can misread things.
+- **Privacy:** what you write or photograph is sent to Google, with the names of your categories. On the free plan, Google may use it to improve its products, and people
+  may read it. Check Google's current terms. Your lists, history, balances and names aren't sent.
+- **Limits:** at most 100 requests a day for this app. Google has its own free limits, which can change. When they're used up, everything
+  else keeps working.
+- Take the key away again with `npm run ai -- --off`. To try it with `npm run dev`, use `npm run ai -- --local`.
 
 ## App lock
 

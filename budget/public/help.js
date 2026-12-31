@@ -89,6 +89,10 @@ export const TOPICS = [
   { id: 'phone', icon: 'phone', hue: 'violet', title: 'Put it on your home screen', body: [
     ['list', '**iPhone:** open the address in Safari, tap the Share button and choose **Add to Home Screen**. The first time, it asks for the code, even if you joined with a link. You find it in Safari, in the app’s **Settings**.',
       '**Android:** open the address in Chrome, tap the menu ⋮ and choose **Install app** or **Add to Home screen**.']] },
+  { id: 'ai', icon: 'spark', hue: 'violet', title: 'AI help', body: [
+    'Turn it on in **Settings**, under **AI help**. Then you find two buttons at the top when you add a transaction.',
+    ['list', '**In your own words:** write “45.20 at Costco yesterday, 4.50 coffee”, or say it with the microphone on your keyboard.', '**Read a receipt:** take a photo. The total, the shop and the date are filled in.', 'Check everything before you save it. AI can misread things.'],
+    'It needs a connection, and what you write or photograph is sent to Google. The app does all the sums itself.'] },
   { id: 'lock', icon: 'key', hue: 'slate', title: 'App lock', body: [
     'Open **Settings**, then **Set a PIN** under **App lock**. From then on this device asks for it when you open Budget. If your phone has a fingerprint reader or face recognition, you can use that too.',
     ['list', 'Choose how soon it asks again: every time, or after some minutes.', 'Every device has its own PIN.', 'Forgot it? Tap **Forgot your PIN?** to sign out on this device, and join again with a link or the code.',

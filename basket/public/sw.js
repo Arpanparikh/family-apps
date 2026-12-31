@@ -9,6 +9,8 @@ const CACHE = 'basket-' + VERSION; // every published version has its own
 const SHELL = [
   '/',
   '/index.html',
+  '/ai-files.js',
+  '/ai.js',
   '/app.js',
   '/import.js',
   '/lists.js',

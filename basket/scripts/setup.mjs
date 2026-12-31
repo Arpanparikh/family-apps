@@ -14,6 +14,8 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { newCode } from '../src/auth.js';
 import { importSql } from './import-data.mjs';
+import { AI_EXAMPLE } from '../src/ai.js';
+import { setKey } from './ai-key.mjs';
 import { OWN, knownId, writeOwn } from './own-config.mjs';
 import { stamp } from './version.mjs';
 
@@ -29,9 +31,9 @@ const step = (text) => say(`\n> ${text}`);
 function stop(text) { say(`\nStopped: ${text}\n`); process.exit(1); }
 
 // Run Cloudflare's tool. `show` lets it talk to you directly (questions, progress).
-function wrangler(params, { show = false, env = {}, allowFail = false } = {}) {
+function wrangler(params, { show = false, env = {}, allowFail = false, input = undefined } = {}) {
   const r = spawnSync(process.execPath, [WRANGLER, ...params, ...config], {
-    cwd: ROOT, encoding: 'utf8', stdio: show ? 'inherit' : ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', ...env },
+    cwd: ROOT, encoding: 'utf8', input, stdio: show ? 'inherit' : [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', ...env },
   });
   if (r.status !== 0 && !allowFail) stop(`"wrangler ${params.slice(0, 3).join(' ')}" didn't work.\n${show ? '' : (r.stderr || '') + (r.stdout || '')}`);
   return `${r.stdout || ''}`;
@@ -145,6 +147,14 @@ if (!existsSync(WRANGLER)) stop('Run "npm install" first.');
 if (args.includes('--code')) {
   if (!local) connect();
   say(`\nFamily code: ${familyCode()}\n`);
+} else if (args.includes('--ai')) {
+  if (!local) connect();
+  if (args.includes('--off')) {
+    wrangler(['secret', 'delete', 'GEMINI_KEY'], { input: 'y\n' });
+    say('\nThe key is gone. AI is off for everyone.\n');
+  } else {
+    await setKey({ root: ROOT, local, ask, say, wrangler, example: { ...AI_EXAMPLE, show: (r) => r.items.map((i) => `  - ${i.name} ${i.qty} (${i.category})`).join('\n') } });
+  }
 } else if (args.includes('--backup')) {
   if (!local) connect();
   mkdirSync(path.join(ROOT, 'backups'), { recursive: true });
