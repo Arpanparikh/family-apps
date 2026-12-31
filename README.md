@@ -1,7 +1,7 @@
 # Family apps
 
 Two apps for at home. They work on Android, iPhone and computers, also without a connection, and run in your own
-[Cloudflare](https://www.cloudflare.com) account on the free plan.
+[Cloudflare](https://www.cloudflare.com) account on the free plan. The apps have been created with Claude.
 
 | | | |
 |---|---|---|
