@@ -83,11 +83,14 @@ Optional, and off until someone turns it on. It uses **Gemini**, from Google, wi
 3. In the app, open **Settings → AI help** and choose what you want, on each device.
 
 At the top when you add a transaction, **In your own words** understands "45.20 at Costco yesterday, 4.50 coffee". **Read a receipt** takes
-the total, shop and date from a photo or PDF.
+the total, shop and date from a photo or PDF. On Charts, **Ask a question** answers things like "What did we spend on the car this year?" or "How much can
+we still spend on groceries?", and **the month in short** shows what stood out. That works without AI too; with it, Gemini can make a few sentences of it.
 
 - **You always check the result** before it's saved. AI can misread things.
 - **Privacy:** what you write or photograph is sent to Google, with the names of your categories. On the free plan, Google may use it to improve its products, and people
-  may read it. Check Google's current terms. Your lists, history, balances and names aren't sent.
+  may read it. Check Google's current terms. For a question, only the question and the names of your categories are sent: Gemini turns it into a
+  search, and your own device looks up the answer and does the sums. For the month in short, the facts you see on the screen are sent, with their
+  amounts. Sentences with a number that isn't in those facts are thrown away. Your other transactions, balances and names aren't sent.
 - **Limits:** at most 100 requests a day for this app. Google has its own free limits, which can change. When they're used up, everything
   else keeps working.
 - Take the key away again with `npm run ai -- --off`. To try it with `npm run dev`, use `npm run ai -- --local`.

@@ -43,6 +43,8 @@ async function handle(request, env, headers, later) {
   }
   if (route === 'GET /api/transactions') return budget.older(Object.fromEntries(url.searchParams));
   if (route === 'GET /api/ai') return { ready: createAi(env).ready };
+  if (route === 'POST /api/ai-question') return createAi(env).question(await readBody(request));
+  if (route === 'POST /api/ai-month') return createAi(env).month(await readBody(request));
   if (route === 'POST /api/ai') return createAi(env).transactions(await readBody(request, 1700 * 1024));
   if (route === 'POST /api/logout') return auth.logout();
   if (route === 'GET /api/push') return notices.status(await auth.device());

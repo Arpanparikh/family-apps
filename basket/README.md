@@ -161,10 +161,14 @@ Optional, and off until someone turns it on. It uses **Gemini**, from Google, wi
 
 **Add several** understands a sentence, something you say with the microphone of your keyboard, or a whole recipe. **Read receipts
 with AI** is usually better with photos than reading on the device. If Gemini doesn't answer, the receipt is read on the device as before.
+**Ask a question** (in History) answers things like "When did we last buy batteries?" or "Where is milk cheapest?". **Month in short** shows what
+stood out in a month. That works without AI too; with it, Gemini can make a few sentences of it.
 
 - **You always check the result** before it's saved. AI can misread things.
 - **Privacy:** what you write or photograph is sent to Google. On the free plan, Google may use it to improve its products, and people
-  may read it. Check Google's current terms. Your lists, history, balances and names aren't sent.
+  may read it. Check Google's current terms. For a question, only the question is sent: Gemini turns it into a search, and your own device looks up
+  the answer and does the sums. For the month in short, the facts you see on the screen are sent. Sentences with a number that isn't in those facts
+  are thrown away. The rest of your lists and history isn't sent.
 - **Limits:** at most 100 requests a day for this app. Google has its own free limits, which can change. When they're used up, everything
   else keeps working.
 - Take the key away again with `npm run ai -- --off`. To try it with `npm run dev`, use `npm run ai -- --local`.

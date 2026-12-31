@@ -123,6 +123,10 @@
         <label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search items or stores" autocomplete="off"></label>
         <button id="log-btn" class="primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add purchase</button>
       </div>
+      <div class="history-more">
+        <button id="month-btn" type="button" class="link"><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Month in short</button>
+        <button id="ask-btn" type="button" class="link hidden"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Ask a question</button>
+      </div>
       <div id="search-results"></div>
       <div id="stats" class="stats"></div>
       <div id="trips"></div>
@@ -238,9 +242,35 @@
     <div id="ai-options" class="set-group">
       <label class="set-row"><span>Understand what I write<span class="meta">Add several items at once, or a whole recipe</span></span><input id="ai-on-text" type="checkbox" class="switch" role="switch"></label>
       <label class="set-row"><span>Read receipts with AI<span class="meta">Usually better with photos than reading on this device</span></span><input id="ai-on-photos" type="checkbox" class="switch" role="switch"></label>
+      <label class="set-row"><span>Answer questions<span class="meta">"When did we last buy batteries?"</span></span><input id="ai-on-questions" type="checkbox" class="switch" role="switch"></label>
+      <label class="set-row"><span>Write the month in short<span class="meta">A few sentences about what stood out</span></span><input id="ai-on-months" type="checkbox" class="switch" role="switch"></label>
     </div>
-    <p class="muted small" id="ai-privacy">What you write or photograph is sent to Google. On their free plan they may use it to improve their products, and people may read it. Your list, history and names aren't sent.</p>
+    <p class="muted small" id="ai-privacy">What you write, ask or photograph is sent to Google. On their free plan they may use it to improve their products, and people may read it. For a question only the question is sent: this device looks up the answer. For the month in short, the facts you see there are sent. Nothing else from your list or history is.</p>
     <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="month-dialog">
+    <div class="month-head">
+      <button id="month-back" type="button" class="icon-btn" aria-label="Month before"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+      <h2 id="month-title" aria-live="polite"></h2>
+      <button id="month-next" type="button" class="icon-btn" aria-label="Month after"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+    <p id="month-words" class="ai-words"></p>
+    <ul id="month-facts" class="facts"></ul>
+    <p class="error-text" id="month-error" role="alert"></p>
+    <button id="month-write" type="button" class="with-icon"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span></span></button>
+    <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+  </dialog>
+
+  <dialog id="question-dialog">
+    <form id="question-form">
+      <h2>Ask about your shopping</h2>
+      <div class="copy-row"><input id="question-input" maxlength="300" autocomplete="off" aria-label="Your question" placeholder="When did we last buy batteries?" enterkeyhint="go"><button id="question-go" class="primary">Ask</button></div>
+      <div id="question-ideas" class="chips wrap"></div>
+      <p class="error-text" id="question-error" role="alert"></p>
+      <div id="question-answer" aria-live="polite"></div>
+      <div class="actions"><span class="spacer"></span><button type="button" data-close>Done</button></div>
+    </form>
   </dialog>
 
   <dialog id="many-dialog">
@@ -474,7 +504,7 @@
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 
   <script src="/version.js"></script>
-  <script type="module">import * as Rules from '/rules.js'; import * as Lock from '/lock.js'; import * as AiFiles from '/ai-files.js'; Object.assign(window, { Rules, Lock, AiFiles });</script>
+  <script type="module">import * as Rules from '/rules.js'; import * as Lock from '/lock.js'; import * as AiFiles from '/ai-files.js'; import * as Insights from '/insights.js'; Object.assign(window, { Rules, Lock, AiFiles, Insights });</script>
   <script src="/receipt.js"></script>
   <script src="/scan.js"></script>
   <script src="/sync.js"></script>
