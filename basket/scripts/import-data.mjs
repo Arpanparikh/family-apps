@@ -24,6 +24,8 @@ export function importSql(data) {
     ...rows('items', items),
     ...rows('trips', trips),
     `UPDATE family SET version = version + 1, stores = ${text(JSON.stringify(stores))}, settings = ${text(JSON.stringify(data.settings || {}))}, aliases = ${text(JSON.stringify(aliases))} WHERE id = 1;`,
+    'DELETE FROM summary;', // it's made again from these purchases
+    'UPDATE trips SET ver = (SELECT version FROM family);', // so phones that joined already get them
   ].join('\n') + '\n';
   return { sql, items: items.length, trips: trips.length };
 }

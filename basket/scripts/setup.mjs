@@ -14,6 +14,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { newCode } from '../src/auth.js';
 import { importSql } from './import-data.mjs';
+import { stamp } from './version.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.join(ROOT, 'wrangler.jsonc');
@@ -117,6 +118,7 @@ function publish() {
   const dir = mkdtempSync(path.join(tmpdir(), 'basket-'));
   const out = path.join(dir, 'out.json');
   let address = '';
+  stamp(ROOT);
   try {
     wrangler(['deploy'], { show: true, env: { WRANGLER_OUTPUT_FILE_PATH: out } });
     if (existsSync(out)) address = readFileSync(out, 'utf8').match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0] || '';

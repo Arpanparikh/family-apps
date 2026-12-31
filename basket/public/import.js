@@ -43,10 +43,11 @@ const Import = (() => {
     select.value = chosen ? chosen.id : '';
   }
 
-  const mergeFields = (trip) => (trip ? { mergeInto: trip.id, base: trip.updatedAt || trip.createdAt } : {});
+  const mergeFields = (trip) => (trip ? { mergeInto: trip.id, base: Rules.stampOf(trip) } : {});
 
   // Works out the target again when store, date or items change, but respects your own choice
-  function makePicker(select, onChange) {
+  // `again` runs when older purchases around that date had to be loaded first
+  function makePicker(select, onChange, again) {
     let list = [];
     let own = null; // a trip id, '' for "separate", or null when you haven't chosen
     select.addEventListener('change', () => { own = select.value; onChange(); });
@@ -54,6 +55,7 @@ const Import = (() => {
       reset() { own = null; },
       update(info) {
         list = candidates(info);
+        if (info.date) Sync.need(allTrips.filter((t) => days(t.date, info.date) <= 7).map((t) => t.id)).then((got) => got && select.closest('dialog').open && again());
         const mine = own ? list.find((t) => t.id === own) : null;
         if (own && !mine) own = null;
         fillTargets(select, list, own === '' ? null : mine || bestTarget(list, info));
@@ -137,15 +139,9 @@ const Import = (() => {
     $('#rev-items').innerHTML = r.rows.map((row, i) => {
       const app = row.key && r.apps.find((a) => a.key === row.key);
       const where = app && (app.from === 'trip' ? 'already in History' : app.ticked ? 'ticked on your list' : 'on your list');
-      return `<div class="rev-row" data-row="${i}">
-        <select class="rev-cat" data-f="category" aria-label="Category">${CATEGORIES.map(([n, e]) => `<option value="${esc(n)}" ${n === row.category ? 'selected' : ''}>${e} ${esc(n)}</option>`).join('')}</select>
-        <input class="rev-name" data-f="name" list="known-items" maxlength="100" value="${esc(row.name)}" placeholder="Item" aria-label="Item name">
-        <button type="button" class="icon-btn" data-remove-row aria-label="Remove ${esc(row.name)}">${icon('close')}</button>
-        <input class="rev-qty" data-f="qty" maxlength="30" value="${esc(row.qty)}" placeholder="Qty" aria-label="Quantity">
-        <input class="rev-price" data-f="price" type="number" min="0" step="0.01" inputmode="decimal" value="${row.price ?? ''}" placeholder="Price" aria-label="Price">
-        ${app || (row.raw && row.raw !== row.name) ? `<span class="rev-info meta">${app ? `<span class="rev-link">${where}<button type="button" data-unlink aria-label="Not the same item">${icon('close')}</button></span>` : ''}
-          ${row.raw && row.raw.toLowerCase() !== row.name.toLowerCase() ? `<span>receipt: ${esc(row.raw)}</span>` : ''}</span>` : ''}
-      </div>`;
+      const raw = row.raw && row.raw.toLowerCase() !== row.name.toLowerCase();
+      return purchaseRow(row, i, app || raw ? `<span class="rev-info meta">${app ? `<span class="rev-link">${where}<button type="button" data-unlink aria-label="Not the same item">${icon('close')}</button></span>` : ''}
+        ${raw ? `<span>receipt: ${esc(row.raw)}</span>` : ''}</span>` : '');
     }).join('');
 
     const loose = looseApps();
@@ -190,7 +186,9 @@ const Import = (() => {
     const trip = picker.trip();
     const btn = $('#rev-save');
     btn.disabled = true;
-    const ok = await api('POST', 'trips', {
+    const listIds = [...rows.map(app).filter((a) => a?.from === 'list'), ...keptFromList].map((a) => a.id);
+    const undo = Sync.remember({ itemIds: listIds, tripId: trip?.id });
+    const ok = await Sync.direct('POST', 'trips', {
       store: $('#rev-store').value,
       kind: $('#rev-kind').value,
       date: $('#rev-date').value,
@@ -203,7 +201,7 @@ const Import = (() => {
         })),
         ...keptFromList.map(({ name, qty, category }) => ({ name, qty, category, price: null })),
       ],
-      listIds: [...rows.map(app).filter((a) => a?.from === 'list'), ...keptFromList].map((a) => a.id),
+      listIds,
       removed: loose.filter(({ a, choice }) => a.from === 'trip' && choice === 'skip').map(({ a }) => a.idx),
       aliases: rows.flatMap((row) => aliasFor(row.raw, row.name.trim())),
       ...mergeFields(trip),
@@ -212,15 +210,15 @@ const Import = (() => {
     if (ok) {
       $('#review-dialog').close();
       switchTab('history');
-      toast(trip ? 'Added to the purchase' : 'Saved to history');
+      toast(trip ? 'Added to the purchase' : 'Saved to history', false, undo(ok.body.id));
     } else if ($('#review-dialog').open) {
-      await refresh(true); // something changed on another device: look again before saving
+      await Sync.sync(); // something changed on another device: look again before saving
       sync();
     }
   }
 
   function wireReview() {
-    picker = makePicker($('#rev-target'), sync);
+    picker = makePicker($('#rev-target'), sync, sync);
     $('#review-form').addEventListener('submit', save);
     for (const id of ['#rev-store', '#rev-date', '#rev-total', '#rev-kind']) $(id).addEventListener('change', sync);
     $('#rev-total').addEventListener('input', drawSum);
@@ -289,7 +287,7 @@ const Import = (() => {
     }
   }
 
-  const storeNames = () => [...new Set([...(state.stores || []), ...state.trips.map((t) => t.store)].filter(Boolean))];
+  const storeNames = () => [...new Set([...(state.stores || []), ...allTrips.map((t) => t.store)].filter(Boolean))];
 
   function wireMenu() {
     $('#log-btn').addEventListener('click', () => menu());
@@ -355,23 +353,33 @@ const Import = (() => {
   async function saveDone() {
     if ($('#done-dialog').returnValue !== 'save') return;
     const trip = donePicker.trip();
+    const undo = Sync.remember({ itemIds: done.map((i) => i.id), tripId: trip?.id });
     const ok = await api('POST', 'trips', {
       store: $('#done-store').value,
       total: $('#done-total').value,
       // merging keeps the purchase's own date and type
-      ...(trip ? {} : { date: $('#done-date').value, kind: 'in-store' }),
-      items: done.map((i) => ({ name: i.name, qty: i.qty, category: i.category, price: i.price, ...(trip && i.same !== '' ? { replaces: i.same } : {}) })),
-      listIds: done.map((i) => i.id),
+      ...(trip ? { day: today() } : { date: $('#done-date').value, kind: 'in-store' }),
+      items: done.map((i) => ({ listId: i.id, name: i.name, qty: i.qty, category: i.category, price: i.price, ...(trip && i.same !== '' ? { replaces: i.same } : {}) })),
       aliases: trip ? done.flatMap((i) => (i.same !== '' ? aliasFor(trip.items[i.same].raw, i.name) : [])) : [],
       ...mergeFields(trip),
     });
-    if (ok) toast(trip ? 'Added to the purchase' : 'Saved to history');
+    if (ok) toast(trip ? 'Added to the purchase' : 'Saved to history', false, undo(ok.body.id));
   }
 
   function wireDone() {
-    donePicker = makePicker($('#done-target'), () => { done.forEach((i) => { i.same = null; }); drawDone(); });
+    donePicker = makePicker($('#done-target'), () => { done.forEach((i) => { i.same = null; }); drawDone(); }, syncDone);
     $('#done-btn').addEventListener('click', openDone);
-    for (const id of ['#done-store', '#done-date']) $(id).addEventListener('change', syncDone);
+    // Going from the store to a price redraws the prices, so the one you tapped gets the cursor again
+    let tapped = '';
+    $('#done-dialog').addEventListener('pointerdown', (e) => { tapped = e.target.dataset.key || ''; });
+    for (const id of ['#done-store', '#done-date']) {
+      $(id).addEventListener('change', () => {
+        syncDone();
+        const key = tapped;
+        if (key) setTimeout(() => [...$('#done-items').querySelectorAll('input')].find((i) => i.dataset.key === key)?.focus());
+      });
+      $(id).addEventListener('focus', () => { tapped = ''; });
+    }
     $('#done-items').addEventListener('input', (e) => {
       const it = done.find((i) => i.id === e.target.dataset.key);
       if (it) it.price = e.target.value;
@@ -428,6 +436,7 @@ const Import = (() => {
     const trip = logPicker.trip();
     const items = typedItems();
     if (trip) Receipt.pair(items, trip.items, () => 0.85).forEach((j, i) => { items[i].replaces = j; items[i].name = trip.items[j].name; });
+    const undo = Sync.remember({ tripId: trip?.id });
     const ok = await api('POST', 'trips', {
       store: $('#log-store').value,
       kind: $('#log-kind').value,
@@ -437,18 +446,19 @@ const Import = (() => {
       ...mergeFields(trip),
     });
     if (ok) {
-      toast(trip ? 'Added to the purchase' : 'Purchase saved');
+      toast(trip ? 'Added to the purchase' : 'Purchase saved', false, undo(ok.body.id));
       $('#log-form').reset();
     }
   }
 
   function wireLog() {
-    logPicker = makePicker($('#log-target'), () => {});
+    logPicker = makePicker($('#log-target'), () => {}, syncLog);
     for (const id of ['#log-store', '#log-date', '#log-items']) $(id).addEventListener('change', syncLog);
     $('#log-dialog').addEventListener('close', saveLog);
   }
 
   return {
+    aliasFor,
     wire() { wireReview(); wireMenu(); wireDone(); wireLog(); },
   };
 })();

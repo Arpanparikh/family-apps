@@ -38,13 +38,20 @@ Run these in this folder (open a terminal there):
 |---|---|
 | `npm run code` | Show the family code, if nobody is signed in any more |
 | `npm run backup` | Save a copy of all data in `backups` (keep it private) |
-| `npm run setup` | Publish again after the app was changed |
+| `npm run setup` | Publish again after the app was changed. Phones that have Basket open then show **There's a new version** |
 | `npm run dev` | Try it on this computer with an empty practice list |
-| `npm test` | Check the receipt reader |
+| `npm test` | Check the receipt reader, signing in, saving changes, working offline, and notifications |
 
-**Free limits:** Basket asks "anything new?" about 900 times an hour on each phone that has it open on screen,
-and not when it's closed. The free plan has allowed about 100,000 requests a day. If you ever go over it,
-Basket stops until the next day; on the free plan it doesn't cost anything.
+**Free limits:** Cloudflare's free plan counts requests and the database rows that are read. Each device keeps a copy
+and only asks for what changed. A new device gets the list, the 10 newest purchases and a short summary of History (one
+row), which is enough for last prices, search and totals. Older purchases are loaded when you look at them; only
+**Download purchase history** needs them all.
+
+Others' changes appear by themselves because Basket asks "anything new?" while it's open on screen: every 4 seconds while
+someone is using it or changing things, every 20 seconds after a minute without that, and once a minute after 10 minutes.
+Each time is one request and reads about 2 rows. When it's closed or in the background it doesn't ask. The limits are for
+your whole Cloudflare account, so other apps in it count too. If you ever go over a limit, Basket goes on like without a
+connection until the next day; on the free plan it doesn't cost anything.
 
 ## Who can get in
 
@@ -74,8 +81,15 @@ Basket at least once every 30 days.
   shopping at different stores at the same time don't mix up their purchases
 - Tap an item to tick it off; it stays in place, crossed out, like a paper list. Tap the pencil to edit, add a note, or delete
 - Shows who added each item, when it was last bought, and the **last price paid** (and where)
+- **Running low?** Things you buy regularly and probably need again soon. It needs at least 3 purchases on different days
+  to see how often you buy something. Tap to add it, or × for *later* or *never* (for the whole family; undo *never* in Settings)
+- **The cart button** at the top tells the others you're going shopping, so they can still add things
 - **Buy again** chips: your most frequently bought items, one tap to add
-- Typing suggests items you've bought before and remembers their category
+- **Suggestions while you type**, from everything you've bought before: when you last bought it and what it cost.
+  Tap one to add it. The category is remembered, and a quantity or store you filled in already is kept
+- **Saved lists**, like "Weekly basics" or "Taco night": tap **Saved lists**, untick what you still have at home, and add the
+  rest at once. Make one from scratch, from what's on the list now, or from a past purchase (**Save as list** in History).
+  They're for the whole family, and also appear when you type their name
 - **Clear bought items**: pick the store and enter a **price for each item** (optional; last price is
   shown as a reminder). Ticked items are saved to History; unticked items stay for next time.
   Leave the total empty and it's worked out from the item prices
@@ -90,7 +104,8 @@ Basket at least once every 30 days.
     (choose several photos at once for a long receipt)
   - **Type it in**: one item per line, `name, quantity, price`, e.g. `Milk, 2 L, 3.49`. To give a price
     without a quantity, leave the middle empty: `Tape, , 2.50`
-- **Edit prices** on any past purchase, e.g. fill them in later from the receipt
+- **Edit** any past purchase: store, type, date, total, and its items. Rename, add or remove items, or fill in
+  prices later from the receipt
 - Re-add a single item or a whole past purchase to the list
 - Monthly summary: purchases, money spent, different items
 
@@ -108,30 +123,65 @@ Basket at least once every 30 days.
   Basket remembers for next time
 - Receipts are read on your own device, in English, and aren't kept: only the purchase is saved
 
+**Undo**
+- After removing an item, clearing bought items, or saving, editing or deleting a purchase, tap **Undo** in the
+  message at the bottom. It stays for about 9 seconds
+
+**Without a connection**
+- Basket opens with the list and history from last time, and you can keep adding, ticking, clearing and editing.
+  The top shows **Offline** and how many changes still have to be sent
+- They're sent when Basket is open and has a connection again. So open it once after shopping
+- If someone else changed the same thing meanwhile and yours can't be saved, Basket tells you what it was
+- Older purchases that were never opened on this device need a connection to show their items
+- Importing receipts, invites, your name and notification settings need a connection
+
 **Settings tab**
 - Your name, invites and joined devices
 - **Appearance**: automatic, light or dark (for this device)
+- **Notifications**: turn them on for each device, and choose which ones: added to the list, going shopping,
+  purchases, running low (at the hour you choose) and new devices. On iPhone they only work when Basket is opened
+  from the home screen
+- **App lock**: ask for a PIN, fingerprint or face when Basket is opened on this device (see below)
 - **Currency**: the symbol shown with prices (for the whole family). It doesn't convert amounts
 - **Download purchase history** as a spreadsheet (CSV)
 
 **Sharing**: everyone who opens the same server address sees the same list; changes appear on
 other devices within a few seconds.
 
+## App lock
+
+**Settings → App lock** asks for a PIN, fingerprint or face when the app is opened. Every device has its own. Your
+fingerprint or face never leaves the phone: the app only hears whether it was right.
+
+- After 5 wrong PINs you have to wait, longer each time.
+- **Forgot the PIN?** Sign out on the lock screen and join again. Changes that weren't sent yet are lost.
+- It's meant for people who pick up your unlocked phone. It doesn't encrypt what's stored, so someone with the right tools and
+  your unlocked phone could still get at it. Keep using the lock of the phone itself.
+- Notifications can still show on your phone's lock screen. Change that in the phone's settings.
+
 ## Your data
 
 Everything is in the `basket` database in your own Cloudflare account: the list, history, names of devices and
 the family code. Receipts are read on your phone, so pictures and PDFs are never uploaded.
 
+Notifications are sent from your own Cloudflare account through the notification service of Google, Apple, Mozilla or
+Microsoft. The contents are encrypted, so those services can't read them.
+
+Each device also keeps a copy of the list and history, so Basket opens without a connection. Signing out deletes it.
+A removed device deletes its copy the next time Basket is opened there with a connection, so use a screen lock.
+
 ## How it's built
 
-- `public/`: the app itself. The libraries that read receipts (pdf.js and Tesseract) are in `public/vendor`
-- `src/`: the server. `basket.js` has the rules, `store.js` saves, `auth.js` decides who gets in
+- `public/`: the app itself. `rules.js` has the rules for every change, used by the app and the server.
+  `sync.js` keeps the copy on the device and sends changes. The libraries that read receipts (pdf.js and Tesseract) are in `public/vendor`
+- `src/`: the server. `store.js` saves, `auth.js` decides who gets in,
+  `notices.js` decides what to notify about (it looks every minute) and `push.js` sends it
 - `migrations/`: the layout of the database
 - `scripts/`: setup, backup and copying data from the laptop version
 
 ## Known limits
 
-- You need an internet connection to make changes (the app opens offline but can't edit).
+- Changes made without a connection are only sent while Basket is open, not in the background.
 - Everyone who has joined is equal: anyone can invite people or remove devices.
 - Reading photos isn't perfect. Lay the receipt flat, in good light, and fill the picture with it.
 - An item's price is what you paid for that line (e.g. 3.99 for "12" eggs), not a unit price.

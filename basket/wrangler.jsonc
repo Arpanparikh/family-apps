@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
+  // Every minute: is there something to notify about?
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   // The app's files. Only /api/ requests reach the code in src/
   "assets": { "directory": "./public" },

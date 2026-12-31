@@ -1,11 +1,11 @@
 // Who may use Basket: devices join once (invite link or family code) and are then
 // remembered with a cookie. Only hashes of the secret tokens are stored.
 
-import { HttpError } from './basket.js';
+import { HttpError } from '../public/rules.js';
 
 const COOKIE = 'basket_device';
 const IDLE_DAYS = 30;      // a device not used for this long has to join again
-const IDLE_MS = IDLE_DAYS * 86400000;
+export const IDLE_MS = IDLE_DAYS * 86400000;
 const INVITE_MINUTES = 30;
 const MAX_TRIES = 10;      // wrong family codes
 const TRY_WINDOW = 15 * 60000;
@@ -66,6 +66,9 @@ export function createAuth(d1, request, headers) {
         d1.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').bind(now, device.id),
         d1.prepare('DELETE FROM devices WHERE last_seen <= ?').bind(now - IDLE_MS),
         d1.prepare('DELETE FROM tries WHERE until <= ?').bind(now),
+        // the oldest ones come first, so this doesn't have to read them all
+        d1.prepare('DELETE FROM changes WHERE rowid IN (SELECT rowid FROM changes ORDER BY rowid LIMIT 100) AND at <= ?').bind(now - 2 * IDLE_MS),
+        d1.prepare('DELETE FROM push WHERE device_id NOT IN (SELECT id FROM devices)'),
       ]);
       setCookie(token, IDLE_DAYS);
     }
@@ -94,14 +97,15 @@ export function createAuth(d1, request, headers) {
       const ok = await d1.prepare('SELECT 1 FROM invites WHERE token_hash = ? AND expires_at > ?').bind(await hash(invite), Date.now()).first();
       if (!ok) throw new HttpError(403, 'This invite link has expired. Ask for a new one, or enter the family code.');
     } else await checkCode(code);
-    const fresh = newToken();
+    const fresh = newToken(), id = crypto.randomUUID(), label = deviceLabel(request.headers.get('User-Agent') || '');
     await d1.batch([
       // joining again on the same device replaces it
       d1.prepare('DELETE FROM devices WHERE token_hash = ?').bind(await hash(token)),
       d1.prepare('INSERT INTO devices (id, token_hash, name, label, last_seen) VALUES (?, ?, ?, ?, ?)')
-        .bind(crypto.randomUUID(), await hash(fresh), name, deviceLabel(request.headers.get('User-Agent') || ''), Date.now()),
+        .bind(id, await hash(fresh), name, label, Date.now()),
     ]);
     setCookie(fresh, IDLE_DAYS);
+    return { id, name, label };
   }
 
   // A new code also cancels open invite links; joined devices stay joined
@@ -110,13 +114,15 @@ export function createAuth(d1, request, headers) {
     d1.prepare('DELETE FROM invites'),
   ];
 
+  const forget = (id) => ['DELETE FROM devices WHERE id = ?', 'DELETE FROM push WHERE device_id = ?'].map((sql) => d1.prepare(sql).bind(id));
+
   return {
     identify,
     join,
     renew: () => setCookie(token, IDLE_DAYS),
     rename: (device, name) => d1.prepare('UPDATE devices SET name = ? WHERE id = ?').bind(name, device.id).run(),
     async leave(device) {
-      await d1.prepare('DELETE FROM devices WHERE id = ?').bind(device.id).run();
+      await d1.batch(forget(device.id));
       setCookie('', 0);
     },
     newFamilyCode: () => d1.batch(resetCode()),
@@ -124,7 +130,7 @@ export function createAuth(d1, request, headers) {
     async removeDevice(id) {
       const found = await d1.prepare('SELECT 1 FROM devices WHERE id = ?').bind(id).first();
       if (!found) throw new HttpError(404, 'Device not found');
-      await d1.batch([d1.prepare('DELETE FROM devices WHERE id = ?').bind(id), ...resetCode()]);
+      await d1.batch([...forget(id), ...resetCode()]);
     },
     async createInvite() {
       const invite = newToken(), now = Date.now();

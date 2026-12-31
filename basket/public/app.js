@@ -24,9 +24,12 @@ const catIcon = (name) => (CATEGORIES.find((c) => c[0] === name) || CATEGORIES[C
 
 const POLL_MS = 4000;
 
-let state = { version: -1, items: [], trips: [] };
+const NOTHING = { version: -1, items: [], trips: [], summary: { next: 1, trips: {}, items: {} } };
+const PAGE = 10;           // purchases to show at a time
+let state = NOTHING;       // `trips` are the purchases loaded so far, `summary` knows a little about all of them
+let allTrips = [];         // from the summary, newest first: { id, n, date, store, total }
+let shownTrips = PAGE;
 let me = localStorage.getItem('basket.name') || '';
-let pending = 0;          // in-flight requests; polling waits while > 0
 let online = true;
 let joining = false;      // true while the join screen is shown
 let invite = '';          // token from an invite link (#invite=...)
@@ -79,101 +82,51 @@ function fmtMoney(n) {
     : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// `undo` is a function: adds a button that runs it
 let toastTimer;
-function toast(msg, isError = false) {
+function toast(msg, isError = false, undo = null) {
   const el = $('#toast');
   el.textContent = msg;
+  if (undo) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Undo';
+    btn.addEventListener('click', () => { hide(); undo(); }, { once: true });
+    el.append(btn);
+  }
+  const hide = () => { el.classList.remove('show'); el.hidePopover?.(); };
   el.classList.toggle('error', isError);
   // as a popover it also shows on top of open dialogs
   if (el.showPopover) { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); }
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.classList.remove('show'); el.hidePopover?.(); }, 2800);
+  toastTimer = setTimeout(hide, undo ? 9000 : 2800);
 }
 
-function setOnline(value) {
-  online = value;
-  $('#sync-status').textContent = value ? '' : 'Offline';
-}
-
-// ---------- API ----------
-
-// Plain request: returns the response data or throws. A 401 means this device
-// hasn't joined (or was removed), so the join screen takes over.
-async function request(method, path, body) {
-  const res = await fetch('/api/' + path, {
-    method,
-    cache: 'no-store',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  setOnline(true);
-  if (res.status === 401) showJoin();
-  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
-  return data;
-}
-
-const errorText = (err) => (err instanceof TypeError ? "Can't reach the server — check your connection" : err.message);
-
-// Change the list or history; every such call answers with the full new state
-async function api(method, path, body) {
-  pending++;
-  try {
-    applyState(await request(method, path, body));
-    return true;
-  } catch (err) {
-    if (err.status === 401) return false;
-    if (err instanceof TypeError) setOnline(false);
-    toast(errorText(err), true);
-    // Re-sync to undo any optimistic changes
-    refresh(true);
-    return false;
-  } finally {
-    pending--;
-  }
-}
-
-async function refresh(force = false) {
-  if (joining || (pending > 0 && !force)) return;
-  try {
-    // send the version we have: if nothing changed, the answer is tiny
-    const data = await request('GET', force || state.version < 0 ? 'state' : 'state?v=' + state.version);
-    if (joining || (pending > 0 && !force)) return;
-    if (force || data.version !== state.version) applyState(data);
-  } catch (err) {
-    if (!err.status) setOnline(false);
-  }
-}
-
+// Show new data. Getting it is in sync.js
 function applyState(data) {
-  if (!data || !Array.isArray(data.items)) return;
   state = data;
   buildKnowledge();
+  findLow();
   render();
 }
 
 // ---------- derived data ----------
 
 function buildKnowledge() {
-  knowledge = new Map();
-  // oldest first so later trips overwrite "last" info
-  const trips = [...state.trips].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-  for (const t of trips) {
-    for (const it of t.items) {
-      const key = it.name.toLowerCase();
-      const k = knowledge.get(key) || { name: it.name, count: 0, dates: [], prices: [] };
-      k.name = it.name;
-      k.count++;
-      k.lastDate = t.date;
-      k.lastStore = t.store;
-      k.lastQty = it.qty;
-      k.category = it.category;
-      k.dates.push(t.date);
-      if (it.price != null) k.prices.push({ price: it.price, qty: it.qty, date: t.date, store: t.store });
-      knowledge.set(key, k);
-    }
-  }
+  allTrips = Rules.listTrips(state.summary);
+  // oldest first, so the last one is the newest
+  const order = new Map([...allTrips].reverse().map((t, i) => [t.n, { ...t, i }]));
+  knowledge = new Map(Object.entries(state.summary.items).map(([key, { name, category, buys }]) => {
+    const all = buys.map(([n, qty, price]) => ({ trip: order.get(n), qty, price })).sort((a, b) => a.trip.i - b.trip.i);
+    const { trip, qty } = all.at(-1);
+    return [key, {
+      name, category, count: all.length, lastDate: trip.date, lastStore: trip.store, lastQty: qty,
+      dates: all.map((b) => b.trip.date),
+      trips: all.map((b) => b.trip.id),
+      prices: all.filter((b) => b.price != null).map((b) => ({ price: b.price, qty: b.qty, date: b.trip.date, store: b.trip.store })),
+    }];
+  }));
 }
 
 // "3.49 at Costco" for the most recent purchase that has a price
@@ -199,14 +152,22 @@ function onListNames() {
   return new Set(state.items.map((i) => i.name.toLowerCase()));
 }
 
+// What to mention as running low. Worked out again when something changes, or on a new day
+let low = [];
+function findLow() {
+  low = Rules.runningLow(state.summary, { day: today(), quiet: state.settings?.quiet, skip: onListNames() });
+}
+
 // ---------- rendering ----------
 
 function render() {
   renderList();
+  renderLow();
   renderSuggestions();
   renderDatalists();
   renderHistory();
   $('#currency').value = state.settings?.currency || '';
+  renderMuted();
 }
 
 const sameStore = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
@@ -276,6 +237,9 @@ async function askStore() {
   return name && await api('POST', 'stores', { name }) ? name : null;
 }
 
+// Before this device has ever received the list
+const loadingText = () => (online ? 'Loading…' : "Can't reach Basket.<br>It loads as soon as you have a connection.");
+
 function renderList() {
   renderStoreTabs();
   addStores.draw();
@@ -286,7 +250,9 @@ function renderList() {
 
   $('#list-count').textContent = state.items.filter((i) => !i.checked).length || '';
 
-  if (!items.length) {
+  if (state.version < 0) {
+    listEl.innerHTML = `<div class="empty">${icon('list')}${loadingText()}</div>`;
+  } else if (!items.length) {
     listEl.innerHTML = storeFilter
       ? `<div class="empty">${icon('list')}Nothing to buy at ${esc(storeFilter)} yet.<br>Items you add now will go on the ${esc(storeFilter)} list.</div>`
       : `<div class="empty">${icon('list')}The list is empty.<br>Add things as soon as you notice you're running low!</div>`;
@@ -360,18 +326,92 @@ function itemRow(it) {
   </li>`;
 }
 
+function renderLow() {
+  $('#low').innerHTML = low.length ? `<div class="sugg-title">Running low?</div><div class="chips">${low.slice(0, 12).map((i) => `<span class="chip low">
+      <button type="button" data-name="${esc(i.name)}" title="You buy it about every ${i.every} days">+ ${esc(i.name)} <span class="meta">${daysAgo(i.last)}</span></button>
+      <button type="button" data-quiet="${esc(i.key)}" aria-label="Not now: ${esc(i.name)}">${icon('close')}</button></span>`).join('')}</div>` : '';
+}
+
+// "Not now" or "never" for an item that's running low
+let quietItem = null;
+function openQuiet(key) {
+  quietItem = low.find((i) => i.key === key);
+  if (!quietItem) return;
+  const { name, every, ago } = quietItem;
+  quietItem.wait = Math.max(3, Math.min(30, Math.round(every / 2)));
+  $('#quiet-title').textContent = name;
+  $('#quiet-text').textContent = `You buy this about every ${every} days. The last time was ${ago} day${ago === 1 ? '' : 's'} ago.`;
+  $('#quiet-later').textContent = `Remind me in ${quietItem.wait} days`;
+  openDialog('#quiet-dialog');
+}
+
+async function setQuiet(name, until, message) {
+  if (await api('PATCH', 'settings', { quiet: { name, until } })) toast(message);
+}
+
+function renderMuted() {
+  const never = Object.entries(state.settings?.quiet || {}).filter(([, until]) => until === 'never').map(([key]) => key).sort();
+  $('#muted').classList.toggle('hidden', !never.length);
+  $('#muted-list').innerHTML = never.map((key) => `<button type="button" class="chip" data-unmute="${esc(key)}">${esc(knowledge.get(key)?.name || key)} ${icon('close')}</button>`).join('');
+}
+
+function wireLow() {
+  $('#low').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-quiet]');
+    if (btn) openQuiet(btn.dataset.quiet);
+  });
+  $('#quiet-later').addEventListener('click', () => {
+    $('#quiet-dialog').close();
+    setQuiet(quietItem.name, Rules.addDays(today(), quietItem.wait - 1), `OK, again in ${quietItem.wait} days`);
+  });
+  $('#quiet-never').addEventListener('click', () => {
+    $('#quiet-dialog').close();
+    setQuiet(quietItem.name, 'never', `No more reminders for ${quietItem.name}. Change it in Settings`);
+  });
+  $('#muted-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-unmute]');
+    if (btn) setQuiet(btn.dataset.unmute, '', 'Reminders are on again');
+  });
+}
+
 function renderSuggestions() {
   // in a store view, also offer things that are only on another store's list
-  const onList = new Set(visibleItems().map((i) => i.name.toLowerCase()));
+  const onList = new Set([...visibleItems(), ...low].map((i) => i.name.toLowerCase()));
   const picks = [...knowledge.values()]
     .filter((k) => !onList.has(k.name.toLowerCase()))
     .sort((a, b) => b.count - a.count || b.lastDate.localeCompare(a.lastDate))
     .slice(0, 12);
   const el = $('#suggestions');
-  if (!picks.length) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="sugg-title">Buy again</div><div class="chips">` +
+  const title = `<div class="sugg-title"><span>${picks.length ? 'Buy again' : ''}</span><button type="button" class="link" data-lists>${icon('saved')}Saved lists</button></div>`;
+  if (!picks.length) { el.innerHTML = title; return; }
+  el.innerHTML = title + `<div class="chips">` +
     picks.map((k) => `<button type="button" class="chip" data-name="${esc(k.name)}" title="Bought ${k.count}× · last ${esc(fmtDate(k.lastDate))}">+ ${esc(k.name)}</button>`).join('') +
     `</div>`;
+}
+
+// Suggestions from your history while you type an item
+let typing = { hits: [], at: -1 };
+function renderTyping() {
+  const el = $('#typing'), typed = $('#add-name').value;
+  const on = new Set(visibleItems().filter((i) => !i.checked).map((i) => i.name.toLowerCase()));
+  const lists = Rules.suggest(Lists.all().map((l) => ({ ...l, list: true })), typed, 1);
+  typing = { hits: [...lists, ...Rules.suggest([...knowledge.values()], typed, 5 - lists.length)], at: -1 };
+  $('#add-name').setAttribute('aria-expanded', String(typing.hits.length > 0));
+  el.innerHTML = typing.hits.map((k, i) => {
+    const there = !k.list && on.has(k.name.toLowerCase());
+    const meta = k.list ? `Saved list · ${k.items.length} item${k.items.length === 1 ? '' : 's'}` : there ? 'Already on the list' : [daysAgo(k.lastDate), lastPriceText(k, storeFilter)].filter(Boolean).join(' · ');
+    return `<li role="option" id="typing-${i}" data-hit="${i}" aria-selected="false" class="${there ? 'there' : ''}"><span class="type-icon">${k.list ? icon('saved') : catIcon(k.category)}</span>
+      <span class="text"><span class="name">${esc(k.name)}</span><span class="meta">${meta}</span></span>${there ? '' : icon(k.list ? 'next' : 'plus')}</li>`;
+  }).join('');
+}
+
+function moveTyping(step) {
+  const n = typing.hits.length;
+  if (!n) return;
+  typing.at = typing.at + step < -1 ? n - 1 : typing.at + step >= n ? -1 : typing.at + step;
+  $('#typing').querySelectorAll('li').forEach((li, i) => li.setAttribute('aria-selected', String(i === typing.at)));
+  if (typing.at < 0) $('#add-name').removeAttribute('aria-activedescendant');
+  else $('#add-name').setAttribute('aria-activedescendant', `typing-${typing.at}`);
 }
 
 function renderDatalists() {
@@ -379,14 +419,13 @@ function renderDatalists() {
   $('#known-items').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
   const seen = new Set();
   const stores = [...(state.stores || []),
-    ...[...state.trips].sort((a, b) => b.date.localeCompare(a.date)).map((t) => t.store)]
+    ...allTrips.map((t) => t.store)]
     .filter((st) => !seen.has(st.toLowerCase()) && seen.add(st.toLowerCase()));
   $('#known-stores').innerHTML = stores.map((s) => `<option value="${esc(s)}">`).join('');
 }
 
 function renderHistory() {
   const q = $('#search').value.trim().toLowerCase();
-  const trips = [...state.trips].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 
   // --- search results: per-item summary ---
   const resultsEl = $('#search-results');
@@ -409,24 +448,29 @@ function renderHistory() {
 
   // --- stats ---
   const month = today().slice(0, 7);
-  const thisMonth = state.trips.filter((t) => t.date.startsWith(month));
+  const thisMonth = allTrips.filter((t) => t.date.startsWith(month));
   const spent = thisMonth.reduce((s, t) => s + (t.total || 0), 0);
-  $('#stats').innerHTML = state.trips.length && !q
+  $('#stats').innerHTML = allTrips.length && !q
     ? `<div><b>${thisMonth.length}</b><span>purchases this month</span></div>
        <div><b>${spent ? fmtMoney(spent) : '—'}</b><span>spent this month</span></div>
        <div><b>${knowledge.size}</b><span>different items bought</span></div>`
     : '';
 
   // --- trip list ---
-  const shown = q
-    ? trips.filter((t) => t.store.toLowerCase().includes(q) || t.items.some((i) => i.name.toLowerCase().includes(q)))
-    : trips;
+  const hits = q && new Set([...knowledge].filter(([key]) => key.includes(q)).flatMap(([, k]) => k.trips));
+  const found = q ? allTrips.filter((t) => hits.has(t.id) || t.store.toLowerCase().includes(q)) : allTrips;
+  const shown = found.slice(0, shownTrips);
+  const loaded = new Map(state.trips.map((t) => [t.id, t]));
   const tripsEl = $('#trips');
   // keep expanded cards expanded across re-renders
   // (search results are auto-expanded, so only remember state from unfiltered views)
   if (!lastQuery) openTrips = new Set([...tripsEl.querySelectorAll('details[open]')].map((d) => d.dataset.trip));
   lastQuery = q;
-  if (!state.trips.length) {
+  if (state.version < 0) {
+    tripsEl.innerHTML = `<div class="empty">${icon('history')}${loadingText()}</div>`;
+    return;
+  }
+  if (!allTrips.length) {
     tripsEl.innerHTML = `<div class="empty">${icon('history')}No purchases yet.<br>Tick items off while shopping, then tap <b>Clear bought items</b> — or log an online order with <b>+ Add purchase</b>.</div>`;
     return;
   }
@@ -438,13 +482,30 @@ function renderHistory() {
     // a heading per month, with what was spent
     if (!q && t.date.slice(0, 7) !== shownMonth) {
       shownMonth = t.date.slice(0, 7);
-      const sum = shown.filter((x) => x.date.startsWith(shownMonth)).reduce((n, x) => n + (x.total || 0), 0);
+      const sum = allTrips.filter((x) => x.date.startsWith(shownMonth)).reduce((n, x) => n + (x.total || 0), 0);
       html += `<h3 class="month">${esc(parseDate(t.date).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}<span>${sum ? fmtMoney(sum) : ''}</span></h3>`;
     }
-    html += tripCard(t, q);
+    html += loaded.has(t.id) ? tripCard(loaded.get(t.id), q) : waitingCard(t);
   }
+  const left = found.length - shown.length;
+  if (left) html += `<button type="button" class="more" data-more>Show ${Math.min(PAGE, left)} more <span class="muted">(${left} older)</span></button>`;
   tripsEl.innerHTML += html;
+  loadShown(shown.map((t) => t.id));
 }
+
+// Get the purchases on screen that aren't on this device yet, once you stop typing
+let loadTimer;
+function loadShown(ids) {
+  clearTimeout(loadTimer);
+  if (document.body.dataset.tab !== 'history') return;
+  loadTimer = setTimeout(() => Sync.need(ids), $('#search').value ? 400 : 0);
+}
+
+// Known from the summary, but its items aren't loaded yet
+const waitingCard = (t) => `<div class="trip waiting"><div class="trip-row">
+    <span class="trip-date">${esc(fmtDate(t.date))}</span>
+    <span class="trip-main"><b>${esc(t.store)}</b><span class="meta">${online ? 'Loading…' : 'Needs a connection'}</span></span>
+    <span class="trip-total">${fmtMoney(t.total)}</span></div></div>`;
 
 function avgGap(k) {
   if (k.dates.length < 3) return '';
@@ -473,8 +534,9 @@ function tripCard(t, q) {
     </ul>
     <div class="trip-actions">
       <button type="button" class="link" data-readd="${esc(t.id)}">Add all to list</button>
+      <button type="button" class="link" data-save-list="${esc(t.id)}">Save as list</button>
       <span class="spacer"></span>
-      <button type="button" class="link" data-edit-trip="${esc(t.id)}">Edit prices</button>
+      <button type="button" class="link" data-edit-trip="${esc(t.id)}">Edit</button>
       <button type="button" class="link danger" data-delete-trip="${esc(t.id)}">Delete</button>
     </div>
   </details>`;
@@ -493,21 +555,28 @@ function priceRows(items, store = '') {
   }).join('');
 }
 
-function readPrices(container) {
-  const out = {};
-  container.querySelectorAll('input[data-key]').forEach((inp) => { out[inp.dataset.key] = inp.value; });
-  return out;
+// A row to edit one item of a purchase: when checking a receipt, and later from History
+function purchaseRow(row, i, info = '') {
+  return `<div class="rev-row" data-row="${i}">
+    <select class="rev-cat" data-f="category" aria-label="Category">${CATEGORIES.map(([n, e]) => `<option value="${esc(n)}" ${n === row.category ? 'selected' : ''}>${e} ${esc(n)}</option>`).join('')}</select>
+    <input class="rev-name" data-f="name" list="known-items" maxlength="100" value="${esc(row.name)}" placeholder="Item" aria-label="Item name">
+    <button type="button" class="icon-btn" data-remove-row aria-label="Remove ${esc(row.name || 'item')}">${icon('close')}</button>
+    <input class="rev-qty" data-f="qty" maxlength="30" value="${esc(row.qty)}" placeholder="Qty" aria-label="Quantity">
+    <input class="rev-price" data-f="price" type="number" min="0" step="0.01" inputmode="decimal" value="${row.price ?? ''}" placeholder="Price" aria-label="Price">
+    ${info}
+  </div>`;
 }
 
 // Show the sum of entered prices as the total's placeholder
 function wirePriceSum(container, totalInput) {
   const update = () => {
-    const sum = [...container.querySelectorAll('input[data-key]')]
+    const sum = [...container.querySelectorAll('input[data-key], input[data-f=price]')]
       .map((i) => parseFloat(i.value)).filter((n) => Number.isFinite(n)).reduce((a, b) => a + b, 0);
     totalInput.placeholder = sum ? `${fmtMoney(sum)} (sum)` : '';
   };
   container.oninput = update;
   update();
+  return update;
 }
 
 // ---------- actions ----------
@@ -530,10 +599,7 @@ async function addItem(name, qty = '', category = '', stores = storeFilter ? [st
 function toggleItem(id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
-  // optimistic update so ticking feels instant in the shop
-  it.checked = !it.checked;
-  renderList();
-  api('PATCH', 'items/' + id, { checked: it.checked });
+  api('PATCH', 'items/' + id, { checked: !it.checked });
 }
 
 function openEdit(id) {
@@ -548,17 +614,65 @@ function openEdit(id) {
   openDialog('#edit-dialog');
 }
 
-let editingTripId = null;
+let editingTrip = null; // { id, base, rows, updateSum }
 function openTripEdit(id) {
   const t = state.trips.find((x) => x.id === id);
   if (!t) return;
-  editingTripId = id;
+  editingTrip = {
+    id, base: Rules.stampOf(t),
+    rows: t.items.map((i) => ({ ...i, was: i.name, category: CAT_NAMES.includes(i.category) ? i.category : 'Other' })),
+  };
   $('#trip-store').value = t.store;
+  $('#trip-kind').value = t.kind === 'online' ? 'online' : 'in-store';
   $('#trip-date').value = t.date;
   $('#trip-total').value = t.total != null && !totalIsSum(t) ? t.total : '';
-  $('#trip-items').innerHTML = priceRows(t.items.map((i, idx) => ({ key: idx, name: i.name, qty: i.qty, price: i.price })), t.store);
-  wirePriceSum($('#trip-items'), $('#trip-total'));
+  drawTripEdit();
+  editingTrip.updateSum = wirePriceSum($('#trip-items'), $('#trip-total'));
   openDialog('#trip-dialog');
+  $('#trip-dialog').scrollTop = 0;
+}
+
+function drawTripEdit() {
+  $('#trip-items').innerHTML = editingTrip.rows.map((row, i) => purchaseRow(row, i)).join('');
+  editingTrip.updateSum?.();
+}
+
+async function saveTripEdit(e) {
+  e.preventDefault();
+  const { id, base, rows } = editingTrip;
+  const items = rows.filter((row) => row.name.trim());
+  const undo = Sync.remember({ tripId: id });
+  const ok = await api('PATCH', 'trips/' + id, {
+    base,
+    store: $('#trip-store').value,
+    kind: $('#trip-kind').value,
+    date: $('#trip-date').value,
+    total: $('#trip-total').value,
+    items: items.map(({ name, qty, category, price, raw }) => ({ name, qty, category, price, raw })),
+    // a corrected name also counts for the next receipt
+    aliases: items.filter((row) => row.raw && row.name.trim() !== row.was).flatMap((row) => Import.aliasFor(row.raw, row.name.trim())),
+  });
+  if (!ok) return;
+  $('#trip-dialog').close();
+  toast('Purchase updated', false, undo());
+}
+
+function wireTripEdit() {
+  $('#trip-form').addEventListener('submit', saveTripEdit);
+  $('#trip-items').addEventListener('input', (e) => {
+    const field = e.target.dataset.f;
+    editingTrip.rows[e.target.closest('[data-row]').dataset.row][field] = e.target.value;
+  });
+  $('#trip-items').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-remove-row]')) return;
+    editingTrip.rows.splice(e.target.closest('[data-row]').dataset.row, 1);
+    drawTripEdit();
+  });
+  $('#trip-add').addEventListener('click', () => {
+    editingTrip.rows.push({ name: '', qty: '', category: 'Other', price: null });
+    drawTripEdit();
+    $('#trip-items .rev-row:last-child .rev-name').focus();
+  });
 }
 
 // true if the saved total is just the sum of item prices (so it should follow price edits)
@@ -585,15 +699,18 @@ function ask({ title, text = '', ok, danger = false, input = null }) {
   $('#ask-ok').textContent = ok;
   $('#ask-ok').className = danger ? 'primary destructive' : 'primary';
   field.classList.toggle('hidden', !input);
-  field.required = Boolean(input);
+  field.required = Boolean(input) && !input.optional;
   field.value = input?.value || '';
+  field.type = input?.pin ? 'password' : 'text';
+  field.inputMode = input?.pin ? 'numeric' : '';
+  field.autocomplete = 'off';
   field.placeholder = input?.placeholder || '';
   field.maxLength = input?.max || 100;
   if (input?.list) field.setAttribute('list', input.list); else field.removeAttribute('list');
   openDialog('#ask-dialog');
   if (input) field.select();
   return new Promise((resolve) => {
-    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? (input ? field.value.trim() || null : true) : null), { once: true });
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok' ? (input ? field.value.trim() || (input.optional ? '' : null) : true) : null), { once: true });
   });
 }
 
@@ -605,7 +722,6 @@ async function readdTrip(id) {
   if (!todo.length) return toast('Everything from that purchase is already on the list');
   let added = 0;
   for (const i of todo) {
-    // eslint-disable-next-line no-await-in-loop
     if (await api('POST', 'items', { name: i.name, qty: i.qty, category: i.category })) added++;
   }
   toast(`Added ${added} item${added === 1 ? '' : 's'} to the list`);
@@ -625,6 +741,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   window.scrollTo(0, 0);
+  if (name === 'history') renderHistory();
 }
 
 // ---------- joining ----------
@@ -639,7 +756,9 @@ function showJoin() {
   if (joining) return;
   joining = true;
   document.querySelectorAll('dialog[open]').forEach((d) => { d.returnValue = ''; d.close(); });
-  applyState({ version: -1, items: [], trips: [] }); // nothing stays readable on a removed device
+  Sync.forget();
+  Lock.clear();
+  applyState(structuredClone(NOTHING));
   document.body.classList.add('locked');
   switchTab('list');
   $('#join-screen').classList.remove('hidden');
@@ -681,13 +800,72 @@ async function submitJoin(e) {
     $('#join-screen').classList.add('hidden');
     document.body.classList.remove('locked');
     loadSession().catch(() => {}); // only for the version number
-    refresh(true);
+    Sync.sync();
   } catch (err) {
-    $('#join-error').textContent = errorText(err);
+    $('#join-error').textContent = err.message;
     if (invite && err.status === 403) { invite = ''; updateJoinForm(); }
   } finally {
     btn.disabled = false;
   }
+}
+
+// Signs this device out. Needs a connection, or the server would still know it.
+async function leave() {
+  try { await request('DELETE', 'session'); } catch (err) { if (err.status !== 401) throw err; }
+  await Push.forget();
+  showJoin();
+}
+
+async function update() {
+  $('#update-btn').disabled = true;
+  const worker = await navigator.serviceWorker?.getRegistration();
+  await Promise.race([worker?.update().catch(() => {}), new Promise((done) => { setTimeout(done, 3000); })]);
+  location.reload();
+}
+
+// ---------- app lock ----------
+
+async function drawLock() {
+  const { on, finger, after } = Lock.status();
+  $('#lock-state').textContent = on ? 'On for this device' : 'Off';
+  $('#lock-text').textContent = on ? 'This device asks for your PIN when Basket is opened. Other devices have their own setting.'
+    : 'Ask for a PIN, fingerprint or face when Basket is opened on this device. Useful if others sometimes use your phone.';
+  $('#lock-on').classList.toggle('hidden', on);
+  $('#lock-options').classList.toggle('hidden', !on);
+  $('#lock-after').value = String(after);
+  $('#lock-finger').checked = finger;
+  $('#lock-finger-row').classList.toggle('hidden', !await Lock.canFinger());
+}
+
+const askPin = (title, text = '') => ask({ title, text, ok: 'Next', input: { pin: true, placeholder: 'PIN', max: 8 } });
+async function choosePin() {
+  const pin = await askPin('Choose a PIN', '4 to 8 numbers. Only for this device.');
+  if (pin === null) return;
+  if (!Lock.isPin(pin)) throw new Error('Choose 4 to 8 numbers');
+  const again = await askPin('Enter it once more');
+  if (again === null) return;
+  if (again !== pin) throw new Error("The two PINs weren't the same. Try again");
+  await Lock.setPin(pin);
+  toast('App lock is on');
+}
+// Someone who found your phone open can't change it
+async function withPin(fn) {
+  const pin = await askPin('Your PIN now');
+  if (pin === null) return;
+  await Lock.checkPin(pin);
+  await fn();
+}
+
+function wireLock() {
+  Lock.configure({ key: 'basket.lock', name: 'Basket' });
+  const act = (fn) => async () => { await attempt(fn); drawLock(); };
+  drawLock();
+  $('#lock-btn').addEventListener('click', () => { drawLock(); openDialog('#lock-dialog'); });
+  $('#lock-on').addEventListener('click', act(choosePin));
+  $('#lock-change').addEventListener('click', act(() => withPin(choosePin)));
+  $('#lock-off').addEventListener('click', act(() => withPin(() => { Lock.clear(); toast('App lock is off'); })));
+  $('#lock-after').addEventListener('change', (e) => Lock.setAfter(Number(e.target.value)));
+  $('#lock-finger').addEventListener('change', act(async () => { if (Lock.status().finger) Lock.removeFinger(); else await Lock.addFinger(); }));
 }
 
 // ---------- settings ----------
@@ -698,7 +876,7 @@ const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'INR', 'PKR', 'BDT
 
 // Run something that talks to the server, showing any error as a toast
 async function attempt(fn) {
-  try { await fn(); } catch (err) { if (err.status !== 401) toast(errorText(err), true); }
+  try { await fn(); } catch (err) { if (err.status !== 401) toast(err.message, true); }
 }
 
 function renderFamily({ code, devices }) {
@@ -731,8 +909,12 @@ async function shareInvite() {
 }
 
 // One row per item. The purchase total is only on its first row, so the column can be summed.
-function exportHistory() {
-  if (!state.trips.length) return toast('No purchases to download yet');
+async function exportHistory() {
+  if (!allTrips.length) return toast('No purchases to download yet');
+  // this one does need everything
+  if (state.trips.length < allTrips.length) toast('Getting all purchases…');
+  await Sync.need(allTrips.map((t) => t.id));
+  if (state.trips.length < allTrips.length) return toast("Couldn't get all purchases. Check your connection and try again", true);
   const cell = (v) => {
     let s = String(v ?? '');
     if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // don't let a spreadsheet run it as a formula
@@ -809,7 +991,10 @@ function wireSettings() {
   $('#export-btn').addEventListener('click', exportHistory);
   $('#leave-btn').addEventListener('click', async () => {
     if (!await ask({ title: 'Sign out?', text: "You'll need an invite link or the family code to get back in.", ok: 'Sign out', danger: true })) return;
-    attempt(async () => { await request('DELETE', 'session'); showJoin(); });
+    await Sync.sync();
+    const left = Sync.waiting();
+    if (left && !await ask({ title: "Some changes aren't sent yet", text: `${left} change${left === 1 ? '' : 's'} made on this device will be lost.`, ok: 'Sign out anyway', danger: true })) return;
+    attempt(leave);
   });
 
   document.addEventListener('click', (e) => {
@@ -830,10 +1015,9 @@ async function startSession() {
   try {
     await loadSession();
     invite = '';
-  } catch (err) {
-    if (!err.status) setOnline(false);
-  }
-  refresh(true);
+    Push.refresh().catch(() => {}); // tried again next time
+  } catch { /* not joined, or no connection: both are shown */ }
+  Sync.sync();
 }
 
 const initial = (name) => ([...name.trim()][0] || '?').toUpperCase();
@@ -857,24 +1041,42 @@ function init() {
   document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
   // add form
-  const showMore = () => $('#add-form').classList.toggle('open', Boolean($('#add-name').value.trim()));
+  const showMore = () => { $('#add-form').classList.toggle('open', Boolean($('#add-name').value.trim())); renderTyping(); };
+  let ownCategory = false;
+  $('#add-cat').addEventListener('change', () => { ownCategory = true; });
+  const clearAdd = () => {
+    ownCategory = false;
+    $('#add-name').value = $('#add-qty').value = '';
+    $('#add-cat').value = 'Other';
+    addStores.set(storeFilter ? [storeFilter] : []);
+    showMore();
+    $('#add-name').focus();
+  };
+  const pick = async (hit) => {
+    if (!hit) return;
+    if (hit.list) { clearAdd(); $('#add-name').blur(); Lists.use(hit.id); return; }
+    // keeps the quantity and stores you filled in already
+    if (await addItem(hit.name, $('#add-qty').value.trim(), hit.category, addStores.get())) clearAdd();
+  };
+  $('#typing').addEventListener('pointerdown', (e) => e.preventDefault()); // the keyboard stays open
+  $('#typing').addEventListener('click', (e) => { const li = e.target.closest('li:not(.there)'); if (li) pick(typing.hits[li.dataset.hit]); });
+  $('#add-name').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveTyping(e.key === 'ArrowDown' ? 1 : -1); }
+    if (e.key === 'Enter' && typing.at >= 0) { e.preventDefault(); pick(typing.hits[typing.at]); }
+    if (e.key === 'Escape') { typing.hits = []; $('#typing').innerHTML = ''; }
+  });
   $('#add-name').addEventListener('input', (e) => {
     showMore();
+    // follows what you type ("milk" and then "milk chocolate"), until you choose one yourself
     const k = knowledge.get(e.target.value.trim().toLowerCase());
-    if (k) $('#add-cat').value = CAT_NAMES.includes(k.category) ? k.category : 'Other';
+    if (!e.target.value.trim()) ownCategory = false;
+    if (!ownCategory) $('#add-cat').value = k && CAT_NAMES.includes(k.category) ? k.category : 'Other';
   });
   $('#add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const nameEl = $('#add-name');
     const ok = await addItem(nameEl.value, $('#add-qty').value.trim(), $('#add-cat').value, addStores.get());
-    if (ok) {
-      nameEl.value = '';
-      $('#add-qty').value = '';
-      $('#add-cat').value = 'Other';
-      addStores.set(storeFilter ? [storeFilter] : []);
-      showMore();
-      nameEl.focus();
-    }
+    if (ok) clearAdd();
   });
 
   // store tabs
@@ -923,34 +1125,30 @@ function init() {
   $('#edit-delete').addEventListener('click', () => {
     const id = editingId;
     $('#edit-dialog').close('delete');
-    api('DELETE', 'items/' + id).then((ok) => ok && toast('Item removed'));
+    const name = state.items.find((i) => i.id === id)?.name;
+    const undo = Sync.remember({ itemIds: [id] });
+    api('DELETE', 'items/' + id).then((ok) => ok && toast(`${name} removed`, false, undo()));
   });
 
-  $('#trip-dialog').addEventListener('close', async () => {
-    if ($('#trip-dialog').returnValue !== 'save' || !editingTripId) return;
-    const t = state.trips.find((x) => x.id === editingTripId);
-    if (!t) return;
-    const byIdx = readPrices($('#trip-items'));
-    const ok = await api('PATCH', 'trips/' + editingTripId, {
-      store: $('#trip-store').value,
-      date: $('#trip-date').value,
-      total: $('#trip-total').value,
-      prices: t.items.map((_, idx) => byIdx[idx]),
-    });
-    if (ok) toast('Purchase updated');
-  });
+  wireTripEdit();
+  wireLow();
+  Lists.wire();
+  wireLock();
 
   // history
-  $('#search').addEventListener('input', renderHistory);
+  $('#search').addEventListener('input', () => { shownTrips = PAGE; renderHistory(); });
   $('#trips').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-more]')) { shownTrips += PAGE; renderHistory(); return; }
     const del = e.target.closest('[data-delete-trip]');
     if (del) {
       const t = state.trips.find((x) => x.id === del.dataset.deleteTrip);
-      if (t && await ask({ title: 'Delete this purchase?', text: `${t.store}, ${fmtDate(t.date)}. This can't be undone.`, ok: 'Delete', danger: true })) {
-        api('DELETE', 'trips/' + t.id).then((ok) => ok && toast('Purchase deleted'));
-      }
+      if (!t) return;
+      const undo = Sync.remember({ tripId: t.id });
+      api('DELETE', 'trips/' + t.id).then((ok) => ok && toast(`Deleted ${t.store}, ${fmtDate(t.date)}`, false, undo()));
       return;
     }
+    const keep = e.target.closest('[data-save-list]');
+    if (keep) { Lists.edit({ items: state.trips.find((x) => x.id === keep.dataset.saveList)?.items }); return; }
     const ed = e.target.closest('[data-edit-trip]');
     if (ed) { openTripEdit(ed.dataset.editTrip); return; }
     const re = e.target.closest('[data-readd]');
@@ -959,13 +1157,22 @@ function init() {
 
   Import.wire();
   wireSettings();
+  Push.wire();
 
   // sync
   render();
+  Lock.start({ key: 'basket.lock', name: 'Basket', async forgot() { await leave(); } });
+  $('#update-btn').addEventListener('click', update);
+  Sync.start();
   startSession();
-  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
-  window.addEventListener('online', () => refresh());
+  setInterval(() => { if (document.visibilityState === 'visible') Sync.poll(); }, POLL_MS);
+  let day = today();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    Sync.poll(true);
+    if (day !== today()) { day = today(); applyState(state); }
+  });
+  window.addEventListener('online', () => Sync.sync());
 
   // PWA
   if ('serviceWorker' in navigator && window.isSecureContext) {

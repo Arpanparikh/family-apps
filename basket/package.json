@@ -1,6 +1,6 @@
 {
   "name": "basket-cloud",
-  "version": "1.3.0",
+  "version": "1.7.0",
   "description": "Family shopping list and purchase history, hosted on Cloudflare",
   "private": true,
   "type": "module",
