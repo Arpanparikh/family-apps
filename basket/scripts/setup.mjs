@@ -88,7 +88,8 @@ function prepareDatabase() {
 async function copyData() {
   const [{ n }] = query('SELECT (SELECT COUNT(*) FROM items) + (SELECT COUNT(*) FROM trips) AS n');
   if (n) return; // already in use: never overwrite it
-  let file = path.join(ROOT, '..', 'basket', 'data', 'db.json');
+  // the laptop version was a folder called "basket", next to this repository
+  let file = path.join(ROOT, '..', '..', 'basket', 'data', 'db.json');
   step("Copying your laptop's list and history");
   if (existsSync(file)) {
     if (/^n/i.test(await ask(`Found ${path.normalize(file)}\nCopy it to the online Basket? (Y/n) `))) return;

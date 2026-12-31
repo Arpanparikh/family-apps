@@ -1,7 +1,7 @@
 # 🧺 Basket online — family shopping list & purchase history
 
-This is the version of Basket that runs on **Cloudflare**, so no laptop has to stay on.
-The laptop version is a separate project (the `basket` folder) and isn't changed by this one.
+A shared shopping list that remembers what you bought, where and for how much. It runs on **Cloudflare**, so no
+computer has to stay on. [Budget](../budget/) is a separate app in the same repository.
 
 ## Put it online
 
@@ -10,11 +10,11 @@ setting up: it doesn't have to stay on.
 
 1. Create a free account at https://dash.cloudflare.com/sign-up and confirm your email address.
    Check that **Workers** and **D1** are on the free plan. Stay on the free plan: you don't need a paid one.
-2. Put this folder next to your `basket` folder, so your list and history are found.
-   Tidy up first: clear or finish anything you're in the middle of on the laptop version.
-3. **Windows:** double-click **`setup.bat`**. **Mac or Linux:** run `npm install`, then `npm run setup`.
+2. Did you use the older version of Basket that ran on a laptop? Put the `family-apps` folder next to its `basket` folder, so
+   your list and history are found. Clear or finish anything you're in the middle of there first.
+3. **Windows:** double-click **`setup.bat`** in this folder. **Mac or Linux:** open a terminal in this folder, run `npm install`, then `npm run setup`.
 4. Your browser opens: sign in to Cloudflare and choose **Allow**.
-5. Press Enter when it asks to copy your list and history.
+5. Press Enter when it asks about the list and history of the laptop version. Without one, you start empty.
 6. If it asks for a **workers.dev subdomain**, choose a short name. It becomes part of your address.
 7. It ends by showing your **address** and **family code**. Open the address, enter your name and the code,
    and send everyone else an invite link from **Settings → Invite someone**.
@@ -22,7 +22,7 @@ setting up: it doesn't have to stay on.
 If something goes wrong halfway, just run it again: it continues where it stopped and never overwrites
 a list that's already online.
 
-**From then on, use only the online address.** The laptop version has its own separate list.
+**From then on, use only the online address.** The laptop version keeps its own separate list.
 
 ### Install it on your phone
 

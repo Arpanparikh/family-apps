@@ -1,14 +1,14 @@
 # Budget
 
 A monthly budget and net worth app for two people. It works on Android and iPhone, and runs in your own
-**Cloudflare** account. It starts empty. This is separate from Basket and doesn't change it.
+**Cloudflare** account. It starts empty. [Basket](../basket/) is a separate app in the same repository.
 
 ## Put it online
 
 You need a computer with **Node.js** (22.19 or newer, the "LTS" version from https://nodejs.org). It doesn't
 have to stay on afterwards.
 
-1. Copy this folder to that computer (unzip it first).
+1. Get this repository on that computer and open the `budget` folder.
 2. **Windows:** double-click **`setup.bat`**. **Mac or Linux:** open a terminal in this folder, run `npm install`, then `npm run setup`.
 3. If your browser opens, sign in to Cloudflare and choose **Allow**. Stay on the free plan.
 4. It ends by showing your **address** and your **budget code**, like `ABCD-2345`. Open the address, enter the code

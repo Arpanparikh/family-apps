@@ -1,0 +1,9 @@
+{
+  "name": "family-apps",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\" \"basket/test/*.test.js\" \"budget/test/*.test.js\""
+  },
+  "engines": { "node": ">=22.19.0" }
+}
