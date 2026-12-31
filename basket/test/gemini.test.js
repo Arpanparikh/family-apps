@@ -13,7 +13,7 @@ function google(t, ...answers) {
   const asked = [];
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async (url, o) => {
-    asked.push({ url, key: o.headers['x-goog-api-key'], body: JSON.parse(o.body) });
+    asked.push({ url, key: o.headers['x-goog-api-key'], body: o.body && JSON.parse(o.body) });
     const a = answers.shift();
     if (a instanceof Error) throw a;
     return a;
@@ -26,7 +26,7 @@ test('asks in the way Google expects, and leaves out what it was thinking', asyn
   const asked = google(t, good({ a: 'x' }));
   assert.deepEqual(await ask({ files: [{ type: 'image/jpeg', data: 'AAAA' }] }), { a: 'x' });
   const [{ url, key, body }] = asked;
-  assert.equal(url, `https://generativelanguage.googleapis.com/v1/models/${MODELS[0]}:generateContent`);
+  assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${MODELS[0]}:generateContent`);
   assert.ok(key === 'secret' && !url.includes('secret'));
   assert.deepEqual(body.contents, [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }, { text: 'Hello' }] }]);
   assert.equal(body.systemInstruction.parts[0].text, 'Rules');
@@ -40,6 +40,17 @@ test('tries the second model when the first is used up, busy, gone or silent', a
     assert.deepEqual(asked.map((x) => x.url.match(/models\/(.*):/)[1]), MODELS);
     t.mock.restoreAll();
   }
+});
+
+test('when Google knows neither name, its own list is used: the newest ordinary one first', async (t) => {
+  const can = (name, ...how) => ({ name: `models/${name}`, supportedGenerationMethods: how.length ? how : ['generateContent'] });
+  const list = () => Response.json({ models: [can('gemini-2.5-flash'), can('gemini-3.8-flash-lite'), can('gemini-3.10-flash', 'embed'), can('gemini-3.8-flash'), can('gemini-9-flash-preview'), can('gemini-3.8-flash-tts'), can('gemini-pro-latest'), can('gemma-4-31b-it')] });
+  let asked = google(t, bad(404), bad(404), list(), bad(503), good({ a: 'w' })), used = '';
+  assert.deepEqual(await ask({ onModel: (m) => { used = m; } }), { a: 'w' });
+  assert.deepEqual([asked[2].url.split('/v1beta/')[1], asked[2].key, asked[3].url.match(/models\/(.*):/)[1], used], ['models?pageSize=1000', 'secret', 'gemini-3.8-flash', 'gemini-3.8-flash-lite']);
+  t.mock.restoreAll();
+  google(t, bad(404), bad(404), Response.json({}));
+  await assert.rejects(ask(), /doesn't offer a Gemini model/);
 });
 
 test('a model that can not be told how long to think is asked without', async (t) => {

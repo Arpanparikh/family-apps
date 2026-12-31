@@ -5,12 +5,7 @@
 
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { MODELS, askGemini } from '../src/gemini.js';
-
-export async function checkKey(key, example) {
-  const fail = (status, message) => new Error(message);
-  return askGemini({ key, fail, ...example });
-}
+import { askGemini } from '../src/gemini.js';
 
 export async function setKey({ root, local, ask, say, wrangler, example }) {
   say('\nGet a free key at https://aistudio.google.com (sign in, then "Get API key").');
@@ -19,9 +14,10 @@ export async function setKey({ root, local, ask, say, wrangler, example }) {
   const key = (await ask('Paste your Gemini key: ')).replace(/["'\s]/g, '');
   if (!key) return say('Nothing changed.');
   say(`\nTrying it with: "${example.text.split('\n').at(-1)}"`);
-  let answer;
-  try { answer = await checkKey(key, example); } catch (err) { return say(`\nThat didn't work: ${err.message}\nNothing was changed.\n`); }
-  say(`It works. ${MODELS[0]} answered:\n${example.show(answer)}\n`);
+  let answer, model;
+  const fail = (status, message) => new Error(message);
+  try { answer = await askGemini({ key, fail, onModel: (m) => { model = m; }, ...example }); } catch (err) { return say(`\nThat didn't work: ${err.message}\nNothing was changed.\n`); }
+  say(`It works. ${model} answered:\n${example.show(answer)}\n`);
   if (local) writeFileSync(path.join(root, '.dev.vars'), `GEMINI_KEY=${key}\n`, { mode: 0o600 });
   else wrangler(['secret', 'put', 'GEMINI_KEY'], { input: `${key}\n` });
   say(local ? 'Saved for this computer. Start the app with "npm run dev".\n' : 'Saved. Now turn it on in the app, on each device that wants it: Settings, AI help.\n');

@@ -1,6 +1,6 @@
 {
   "name": "basket-cloud",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Family shopping list and purchase history, hosted on Cloudflare",
   "license": "MIT",
   "private": true,
