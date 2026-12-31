@@ -76,6 +76,10 @@ async function handleApi(request, env, url, headers, later) {
       return [200, { ready: createAi(env).ready }];
     case 'POST ai items':
       return [200, await createAi(env).items(await readBody(request))];
+    case 'POST ai question':
+      return [200, await createAi(env).question(await readBody(request))];
+    case 'POST ai month':
+      return [200, await createAi(env).month(await readBody(request))];
     case 'POST ai receipt':
       return [200, await createAi(env).receipt(await readBody(request, MAX_FILES))];
     case 'GET push':

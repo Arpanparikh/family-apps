@@ -418,3 +418,15 @@ textarea { font: inherit; color: inherit; resize: vertical; min-height: 110px; p
 .found-row .amount { grid-column: 1; margin: 0; }
 .found-row select { grid-column: 2 / 4; }
 .found-row input[type=date] { grid-column: 1 / 4; }
+
+.ask-row { margin: 0 0 14px; }
+.in-short { margin-bottom: 16px; }
+.facts { display: grid; gap: 8px; margin: 10px 0 12px; }
+.facts li { padding-left: 16px; position: relative; }
+.facts li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 50%; background: var(--s1); }
+.ai-words { background: var(--brand-soft); border-radius: 14px; padding: 12px 14px; margin: 10px 0 14px; font-size: 1.05rem; }
+.answer-box { margin-top: 16px; }
+.answer-box .amount-text { overflow-wrap: anywhere; }
+.answer-box .mini { margin-top: 12px; }
+.ideas { display: grid; gap: 8px; margin-top: 8px; }
+.idea { text-align: left; background: var(--brand-soft); border-radius: 12px; padding: 11px 14px; }

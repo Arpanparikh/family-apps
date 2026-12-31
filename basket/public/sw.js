@@ -13,6 +13,7 @@ const SHELL = [
   '/ai.js',
   '/app.js',
   '/import.js',
+  '/insights.js',
   '/lists.js',
   '/lock.js',
   '/push.js',

@@ -437,14 +437,15 @@ function renderHistory() {
       .filter((k) => k.name.toLowerCase().includes(q))
       .sort((a, b) => b.lastDate.localeCompare(a.lastDate))
       .slice(0, 20);
-    resultsEl.innerHTML = matches.length
+    const asking = Ai.on('questions') && online && (q.includes('?') || q.split(/\s+/).length > 2);
+    resultsEl.innerHTML = (asking ? `<button type="button" class="more" data-ask>${icon('spark')} Ask this as a question</button>` : '') + (matches.length
       ? `<ul class="results">` + matches.map((k) => `<li>
           <div><b>${esc(k.name)}</b>${k.lastQty ? ` <span class="qty-tag">${esc(k.lastQty)}</span>` : ''}</div>
           <div class="meta">Last bought <b>${esc(fmtDate(k.lastDate))}</b> (${daysAgo(k.lastDate)}) at <b>${esc(k.lastStore)}</b> · bought ${k.count}×${avgGap(k)}</div>
           ${k.prices.length ? `<div class="meta">Last paid <span class="price">${lastPriceText(k)}</span>${cheapestText(k) ? ' · ' + cheapestText(k) : ''}</div>` : ''}
           <button type="button" class="chip" data-name="${esc(k.name)}">+ Add to list</button>
         </li>`).join('') + `</ul>`
-      : `<div class="empty small">No items matching “${esc(q)}”.</div>`;
+      : `<div class="empty small">No items matching “${esc(q)}”.</div>`);
   } else {
     resultsEl.innerHTML = '';
   }

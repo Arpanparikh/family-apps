@@ -8,6 +8,7 @@ import { prepareFiles } from './ai-files.js';
 import { card, incomeChart, limitBars, monthName, monthShort, paceChart, rankedBars, splitBar, worthChart } from './charts.js';
 import { TOPICS } from './help.js';
 import { CATEGORY_ICONS } from './icons.js';
+import { answerQuestion, monthFacts, monthsFor } from './insights.js';
 import * as lock from './lock.js';
 import { pushStatus, refreshPush, savePush, testPush, turnOffPush, turnOnPush } from './push.js';
 import {
@@ -202,6 +203,7 @@ function splitBox(amount, categories, parts) {
 
 const AI = 'budget.ai';
 const aiOn = (kind) => { try { return Boolean(JSON.parse(localStorage.getItem(AI))?.[kind]); } catch { return false; } };
+const forgetAi = () => { localStorage.removeItem(AI); localStorage.removeItem('budget.months'); };
 const setAi = (kind, value) => { let now = {}; try { now = JSON.parse(localStorage.getItem(AI)) || {}; } catch { /* starts empty */ } localStorage.setItem(AI, JSON.stringify({ ...now, [kind]: value })); };
 const readWithAi = (question) => api('ai', { ...question, today: today() }, 60000).then((r) => r.transactions);
 
@@ -281,14 +283,75 @@ function foundSheet(found) {
   title();
 }
 
+// ---------- A question about your money. Gemini only makes a search of it; this device looks it up.
+
+const IDEAS = ['How much can we still spend on groceries?', 'What did we spend on the car this year?', 'How often did we eat out last month?', 'What were our largest expenses this year?'];
+function questionSheet(first = '') {
+  const input = h('input', { type: 'text', maxlength: 300, autocomplete: 'off', 'aria-label': 'Your question', placeholder: 'What did we spend on the car this year?', value: first, enterkeyhint: 'go' });
+  const result = h('div.answer-box', { 'aria-live': 'polite' });
+  const idea = (text) => h('button.idea', { type: 'button', onclick: () => { input.value = text; dialog.querySelector('form').requestSubmit(); } }, text);
+  result.append(h('p.hint', 'For example:'), h('div.ideas', IDEAS.map(idea)));
+  const { dialog } = sheet({
+    title: 'Ask about your money', body: [input, result], saveLabel: 'Ask', cancelLabel: 'Done',
+    save: async () => {
+      const text = input.value.trim();
+      if (!text) throw new Error('Write a question first.');
+      result.replaceChildren(h('p.hint', 'Looking it up…'));
+      try {
+        const q = await api('ai-question', { text, today: today() }, 60000);
+        if (!q.understood) throw new Error('I can answer what you spent, received, saved, or can still spend. Try asking it another way.');
+        const months = monthsFor(store.state, q, today());
+        if (months && !await loadMonths(...months)) throw new Error('The older transactions for this need a connection. Try again.');
+        const r = answerQuestion(store.state, q, today());
+        result.replaceChildren(h('p.amount-text.large', r.answer), h('p.sub', r.detail),
+          r.rows.length ? h('ul.plain.mini', r.rows.map(([a, b]) => h('li', h('span', a), h('b.num', b)))) : '',
+          r.transactions.length ? h('ul.rows', r.transactions.map(transactionRow)) : '');
+      } catch (e) { result.replaceChildren(); throw e; }
+      return false;
+    },
+  });
+  if (first) dialog.querySelector('form').requestSubmit(); else input.focus();
+}
+
+// ---------- What stood out in a month. The facts are sums; Gemini can make sentences of them.
+
+const WORDS = 'budget.months';
+const written = () => { try { return JSON.parse(localStorage.getItem(WORDS)) || {}; } catch { return {}; } };
+function monthCard(state) {
+  const month = view.month;
+  if (month > thisMonth()) return null;
+  const why = monthsState(month, addMonths(month, -1));
+  if (why !== 'ready') return h('section.card.chart.in-short', h('h2', `${monthOnly(month)} in short`), notHere(why));
+  const facts = monthFacts(state, month, today());
+  if (!facts.length) return null;
+  const old = written()[month], same = old?.facts === facts.join('\n'), error = h('p.error', { role: 'alert' });
+  const write = button('small', [icon('spark'), 'Write it out'], async () => {
+    write.disabled = true;
+    write.lastChild.textContent = 'Writing…';
+    error.textContent = '';
+    try {
+      const { text } = await api('ai-month', { month: monthName(month), facts }, 60000);
+      localStorage.setItem(WORDS, JSON.stringify(Object.fromEntries(Object.entries({ ...written(), [month]: { facts: facts.join('\n'), text } }).sort().slice(-12))));
+      render();
+    } catch (e) {
+      error.textContent = e.message;
+      write.disabled = false;
+      write.lastChild.textContent = 'Write it out';
+    }
+  });
+  return h('section.card.chart.in-short', h('h2', `${monthOnly(month)} in short`), same && h('p.ai-words', old.text), h('ul.facts', facts.map((f) => h('li', f))),
+    aiOn('months') && !same && facts.length > 1 && write, error);
+}
+
 async function aiSheet() {
   const { ready } = await api('ai');
-  const option = (kind, label, hint) => h('label.switch', h('span', h('b', label), h('small', hint)), h('input', { type: 'checkbox', role: 'switch', checked: aiOn(kind), onchange: (e) => setAi(kind, e.target.checked) }));
+  const option = (kind, label, hint) => h('label.switch', h('span', h('b', label), h('small', hint)), h('input', { type: 'checkbox', role: 'switch', checked: aiOn(kind), onchange: (e) => { setAi(kind, e.target.checked); render(); } }));
   sheet({
     title: 'AI help', cancelLabel: 'Done',
-    body: ready ? [h('p', 'Uses Gemini, from Google. You always see the result before it’s saved. You find it at the top when you add a transaction.'),
-      h('div.switches', option('text', 'Understand what I write', '“45 at Costco yesterday, 4.50 coffee”'), option('photos', 'Read receipts', 'The total, shop and date from a photo or PDF')),
-      h('p.hint', 'What you write or photograph is sent to Google, with the names of your categories. On their free plan they may use it to improve their products, and people may read it. Your transactions, balances and names aren’t sent. For this device only.')]
+    body: ready ? [h('p', 'Uses Gemini, from Google. You always see the result before it’s saved.'),
+      h('div.switches', option('text', 'Understand what I write', '“45 at Costco yesterday, 4.50 coffee”'), option('photos', 'Read receipts', 'The total, shop and date from a photo or PDF'),
+        option('questions', 'Answer questions', '“What did we spend on the car this year?” On Charts'), option('months', 'Write the month in short', 'A few sentences about what stood out. On Charts')),
+      h('p.hint', 'What you write, ask or photograph is sent to Google, with the names of your categories. On their free plan they may use it to improve their products, and people may read it. For a question, this device looks up the answer, so your transactions aren’t sent. For the month in short, the facts you see there are sent, with their amounts. Your other transactions, balances and names aren’t. For this device only.')]
       : h('p', 'AI isn’t set up yet. On the computer you publish from, run “npm run ai” in Budget’s folder. It’s free.'),
   });
 }
@@ -461,7 +524,8 @@ function listView(state) {
       if (!await loadMonths(addMonths(older, -11), older)) toast('No connection. Try again when you are online.', 'over');
       if (results.isConnected) update();
     });
-    results.replaceChildren(...(why !== 'ready' ? [notHere(why)] : [
+    const asking = words && aiOn('questions') && (words.includes('?') || words.split(/\s+/).length > 2);
+    results.replaceChildren(asking ? h('div.buttons.ask-row', button('secondary', [icon('spark'), 'Ask this as a question'], () => questionSheet(view.search.trim()))) : '', ...(why !== 'ready' ? [notHere(why)] : [
       h('p.sub', found.length ? `${found.length} ${found.length === 1 ? 'transaction' : 'transactions'} · ${money(sum)} spent${words ? (older ? `, since ${monthName(addMonths(older, 1))}` : ', all months') : ''}` : older ? `Nothing found since ${monthName(addMonths(older, 1))}.` : 'Nothing found.'),
       ...byDay(found.slice(0, 300)), found.length > 300 ? h('p.empty', 'Only the newest 300 are shown. Search for something more specific.') : '', more ? h('div.buttons.page-end', more) : '']));
   };
@@ -700,7 +764,7 @@ function chartsView(state) {
     .map((month) => { const t = totals(state.totals, month); return { month, income: t.income, spent: t.expense }; });
   const worth = netWorthSeries(state, view.month < thisMonth() ? view.month : thisMonth(), today());
   const none = (text) => h('p.empty', text);
-  return [chartSwitch(), h('div.columns.even.chart-grid',
+  return [chartSwitch(), aiOn('questions') && h('div.buttons.ask-row', button('secondary', [icon('spark'), 'Ask a question'], () => questionSheet())), monthCard(state), h('div.columns.even.chart-grid',
     limited.length ? card('Budget and actual spending', `${name}. How much of each limit is used.`, limitBars(limited),
       { head: ['Category', 'Limit', 'Spent', 'Left'], rows: limited.map((r) => [r.name, money(r.limit), money(r.spent), money(r.left)]) })
       : card('Budget and actual spending', name, none('Set limits to see which categories are close to them.')),
@@ -855,7 +919,7 @@ function settingsSheet() {
         : h('p.hint', 'None yet. Tick “Repeat” when you add rent or your salary, and it’s added for you from then on.')),
       h('section', h('h3', 'Your data'), h('p.hint', 'All transactions as a file for Excel or Google Sheets.'), button('small', [icon('download'), 'Download transactions'], download)),
       h('section', h('h3', 'This device'), h('div.buttons', button('small', [icon('logout'), 'Sign out'], () => confirmSheet('Sign out?',
-        store.waiting.length ? `${store.waiting.length} transactions are not saved online yet. They are lost if you sign out now.` : 'You need an invite link or the budget code to get back in.', 'Sign out', async () => { invite = ''; await signOut(); lock.clear(); localStorage.removeItem(AI); document.querySelectorAll('dialog').forEach((d) => d.close()); })))),
+        store.waiting.length ? `${store.waiting.length} transactions are not saved online yet. They are lost if you sign out now.` : 'You need an invite link or the budget code to get back in.', 'Sign out', async () => { invite = ''; await signOut(); lock.clear(); forgetAi(); document.querySelectorAll('dialog').forEach((d) => d.close()); })))),
     );
   };
   fill();
@@ -1212,7 +1276,7 @@ async function update(e) {
   location.reload();
 }
 
-lock.start({ key: 'budget.lock', name: 'Budget', forgot: async () => { await signOut(); localStorage.removeItem(AI); } });
+lock.start({ key: 'budget.lock', name: 'Budget', forgot: async () => { await signOut(); forgetAi(); } });
 store.onChange(render);
 addEventListener('popstate', route);
 addEventListener('hashchange', route);
